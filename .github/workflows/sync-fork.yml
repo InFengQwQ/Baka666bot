@@ -17,6 +17,9 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     env:
+      # The merge adds an `upstream` remote; pin gh to the fork instead of
+      # letting it resolve one of the two remotes as the target repository.
+      GH_REPO: ${{ github.repository }}
       UPSTREAM_REPO: ${{ vars.UPSTREAM_REPO || 'MCPsDE/Baka666bot' }}
       UPSTREAM_BRANCH: ${{ vars.UPSTREAM_BRANCH || 'main' }}
       SYNC_BRANCH: ${{ vars.SYNC_BRANCH || 'chore/sync-fork' }}
