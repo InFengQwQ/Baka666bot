@@ -34,7 +34,7 @@
 
 ## 依赖与来源
 
-- `src/plugins/` 下四个子模块属于各自仓库，链是 根 → `MCPsDE` → `InFengQwQ`（`osugreek`、`osumania_toolkit` 没有我们的 fork）。子模块的问题到根仓库看同一段代码，PR 提给根；其余代码属于 `MCPsDE/Baka666bot`。
+- `src/plugins/` 下四个子模块属于各自仓库，链是 根 → `MCPsDE` → `InFengQwQ`（四个都已 fork，指针只指 fork）。子模块的问题到根仓库看同一段代码，PR 提给根；其余代码属于 `MCPsDE/Baka666bot`。
 - 子模块指针上移前，那个提交先推到对应远端，否则 CI 的 checkout 会失败。
 
 ## 同步与发布

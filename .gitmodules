@@ -8,9 +8,9 @@
 	branch = fix/font-real-name
 [submodule "src/plugins/nonebot_plugin_osugreek"]
 	path = src/plugins/nonebot_plugin_osugreek
-	url = https://github.com/MCPsDE/nonebot-plugin-osugreek.git
+	url = https://github.com/InFengQwQ/nonebot-plugin-osugreek.git
 	branch = baka666bot
 [submodule "src/plugins/nonebot_plugin_osumania_toolkit"]
 	path = src/plugins/nonebot_plugin_osumania_toolkit
-	url = https://github.com/MCPsDE/nonebot-plugin-osumania-toolkit.git
+	url = https://github.com/InFengQwQ/nonebot-plugin-osumania-toolkit.git
 	branch = baka666bot
