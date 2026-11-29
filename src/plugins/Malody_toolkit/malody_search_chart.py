@@ -1,4 +1,8 @@
-from src.plugin_runtime import required_malody_account, malody_web_cookies
+from src.plugin_runtime import (
+    fetch_malody_webpage,
+    malody_web_cookies,
+    required_malody_account,
+)
 import re
 from io import BytesIO
 from typing import Optional
@@ -36,6 +40,10 @@ MODE_NAMES = {
 
 # ---------- 网络请求 ----------
 async def fetch_html(url: str) -> str:
+    proxied = await fetch_malody_webpage(url, headers=HEADERS, timeout=15)
+    if proxied is not None:
+        proxied.raise_for_status()
+        return proxied.text
     async with httpx.AsyncClient(headers=HEADERS, cookies=await malody_web_cookies(), verify=False, timeout=15) as client:
         resp = await client.get(url)
         resp.raise_for_status()

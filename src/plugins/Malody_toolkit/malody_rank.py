@@ -1,8 +1,13 @@
-from src.plugin_runtime import required_malody_account, malody_web_cookies
+from src.plugin_runtime import (
+    fetch_malody_webpage,
+    required_malody_account,
+    malody_web_cookies,
+)
 from nonebot import on_command
 from nonebot.adapters.onebot.v11 import Bot, Event, MessageSegment
 from nonebot.params import CommandArg
 from nonebot.adapters import Message
+import asyncio
 import time
 import httpx
 import re
@@ -15,112 +20,136 @@ rank_cmd = on_command("rank", priority=10, block=True)
 
 async def fetch_chart_page(cid: int) -> dict:
     url = f"https://m.mugzone.net/chart/{cid}"
-    headers = {"User-Agent": "Mozilla/5.0", "Cookie": "; ".join(k + "=" + v for k, v in (await malody_web_cookies()).items())}
+    headers = {
+        "User-Agent": "Mozilla/5.0",
+        "Cookie": "; ".join(
+            f"{key}={value}"
+            for key, value in (await malody_web_cookies()).items()
+        ),
+    }
     result = {
         "cover_url": "", "title": "", "artist": "", "creator": "", "mode_text": "",
         "level": "", "sid": "", "length": "", "bpm": "", "web_records": []
     }
     try:
-        async with httpx.AsyncClient(verify=False) as client:
-            resp = await client.get(url, headers=headers, timeout=15)
-            if resp.status_code != 200:
-                return result
-            soup = BeautifulSoup(resp.text, 'lxml')
-            # cover
-            og = soup.find('meta', property='og:image')
-            if og and og.get('content'):
-                result['cover_url'] = og['content']
-            if not result['cover_url']:
-                cover_div = soup.select_one('.coverb .cover')
-                if cover_div and cover_div.get('style'):
-                    m = re.search(r'url\(([^)]+)\)', cover_div.get('style'))
-                    if m: result['cover_url'] = m.group(1).strip('"\'')
-            if not result['cover_url']:
-                result['cover_url'] = f"http://cni.machart.top/cover/{cid}!small"
+        resp = await fetch_malody_webpage(url, headers=headers, timeout=15)
+        if resp is None:
+            async with httpx.AsyncClient(verify=False) as client:
+                resp = await client.get(url, headers=headers, timeout=15)
+        elif resp.status_code >= 400:
+            return result
+        if resp.status_code != 200:
+            return result
+        soup = BeautifulSoup(resp.text, 'lxml')
+        og = soup.find('meta', property='og:image')
+        if og and og.get('content'):
+            result['cover_url'] = og['content']
+        if not result['cover_url']:
+            cover_div = soup.select_one('.coverb .cover')
+            if cover_div and cover_div.get('style'):
+                match = re.search(r'url\(([^)]+)\)', cover_div.get('style'))
+                if match:
+                    result['cover_url'] = match.group(1).strip('"\'')
+        if not result['cover_url']:
+            result['cover_url'] = f"http://cni.machart.top/cover/{cid}!small"
 
-            title_h2 = soup.find('h2', class_='title')
-            if title_h2:
-                for em in title_h2.find_all('em'): em.decompose()
-                artist_span = title_h2.find('span', class_='artist')
-                if artist_span:
-                    result['artist'] = artist_span.get_text(strip=True)
-                    artist_span.decompose()
-                result['title'] = title_h2.get_text(strip=True).strip('- ')
+        title_h2 = soup.find('h2', class_='title')
+        if title_h2:
+            for emphasis in title_h2.find_all('em'):
+                emphasis.decompose()
+            artist_span = title_h2.find('span', class_='artist')
+            if artist_span:
+                result['artist'] = artist_span.get_text(strip=True)
+                artist_span.decompose()
+            result['title'] = title_h2.get_text(strip=True).strip('- ')
 
-            mode_h2 = soup.find('h2', class_='mode')
-            if mode_h2:
-                img = mode_h2.find('img')
-                if img: result['mode_img'] = img.get('src', '')
-                span = mode_h2.find('span')
-                if span: result['mode_text'] = span.get_text(strip=True)
-                a = mode_h2.find('a')
-                if a: result['creator'] = a.get_text(strip=True)
+        mode_h2 = soup.find('h2', class_='mode')
+        if mode_h2:
+            image = mode_h2.find('img')
+            if image:
+                result['mode_img'] = image.get('src', '')
+            span = mode_h2.find('span')
+            if span:
+                result['mode_text'] = span.get_text(strip=True)
+            creator_link = mode_h2.find('a')
+            if creator_link:
+                result['creator'] = creator_link.get_text(strip=True)
 
-            sub = soup.find('h2', class_='sub')
-            if sub:
-                for lab in sub.find_all('label'):
-                    t = lab.get_text(strip=True)
-                    ns = lab.find_next_sibling('span')
-                    if 'ID' in t and ns: result['sid'] = ns.get_text(strip=True)
-                    elif '长度' in t and ns: result['length'] = ns.get_text(strip=True)
-                    elif 'BPM' in t and ns: result['bpm'] = ns.get_text(strip=True)
+        subtitle = soup.find('h2', class_='sub')
+        if subtitle:
+            for label in subtitle.find_all('label'):
+                name = label.get_text(strip=True)
+                value = label.find_next_sibling('span')
+                if not value:
+                    continue
+                if 'ID' in name:
+                    result['sid'] = value.get_text(strip=True)
+                elif '长度' in name:
+                    result['length'] = value.get_text(strip=True)
+                elif 'BPM' in name:
+                    result['bpm'] = value.get_text(strip=True)
 
-            ul = soup.select_one('ul.list')
-            if ul:
-                for li in ul.find_all('li'):
-                    rec = {}
-                    ttl = li.get('title', '')
-                    if ttl:
-                        parts = ttl.split('/')
-                        if len(parts) == 4:
-                            rec['best'], rec['cool'], rec['good'], rec['miss'] = parts
-                    rank_img = li.select_one('span.rank img')
-                    rec['avatar_url'] = rank_img.get('src', '') if rank_img else ''
-                    name_a = li.select_one('span.name a')
-                    if name_a:
-                        rec['username'] = name_a.get_text(strip=True)
-                        m = re.search(r'/user/(\d+)', name_a.get('href', ''))
-                        rec['uid'] = m.group(1) if m else ''
-                    else:
-                        rec['username'] = 'Unknown'
-                    score_s = li.select_one('span.score')
-                    rec['score'] = score_s.get_text(strip=True) if score_s else '0'
-                    combo_s = li.select_one('span.combo')
-                    rec['combo'] = combo_s.get_text(strip=True) if combo_s else '0'
-                    acc_span = li.select_one('span.acc')
-                    if acc_span:
-                        i = acc_span.find('i')
-                        if i:
-                            cls = i.get('class', [])
-                            rec['acc_color'] = next((c for c in cls if c.startswith('color-')), '')
-                        em = acc_span.find('em')
-                        rec['acc'] = em.get_text(strip=True).replace('%', '') if em else '0'
-                    else:
-                        rec['acc'] = '0'; rec['acc_color'] = ''
-                    mod_span = li.select_one('span.mod')
-                    mod_icons = []
-                    if mod_span:
-                        for ic in mod_span.find_all('i'):
-                            for c in ic.get('class', []):
-                                if c.startswith('g_mod_'): mod_icons.append(c)
-                    rec['mod_icons'] = mod_icons
-                    time_span = li.select_one('span.time')
-                    rec['time'] = time_span.get_text(strip=True) if time_span else ''
-                    result['web_records'].append(rec)
+        listing = soup.select_one('ul.list')
+        if listing:
+            for item in listing.find_all('li'):
+                record = {}
+                title = item.get('title', '')
+                parts = title.split('/')
+                if len(parts) == 4:
+                    record['best'], record['cool'], record['good'], record['miss'] = parts
+                rank_image = item.select_one('span.rank img')
+                record['avatar_url'] = rank_image.get('src', '') if rank_image else ''
+                name_link = item.select_one('span.name a')
+                if name_link:
+                    record['username'] = name_link.get_text(strip=True)
+                    match = re.search(r'/user/(\d+)', name_link.get('href', ''))
+                    record['uid'] = match.group(1) if match else ''
+                else:
+                    record['username'] = 'Unknown'
+                score = item.select_one('span.score')
+                record['score'] = score.get_text(strip=True) if score else '0'
+                combo = item.select_one('span.combo')
+                record['combo'] = combo.get_text(strip=True) if combo else '0'
+                accuracy = item.select_one('span.acc')
+                if accuracy:
+                    icon = accuracy.find('i')
+                    classes = icon.get('class', []) if icon else []
+                    record['acc_color'] = next(
+                        (name for name in classes if name.startswith('color-')),
+                        '',
+                    )
+                    value = accuracy.find('em')
+                    record['acc'] = value.get_text(strip=True).replace('%', '') if value else '0'
+                else:
+                    record['acc'] = '0'
+                    record['acc_color'] = ''
+                modifier = item.select_one('span.mod')
+                record['mod_icons'] = [
+                    name
+                    for icon in (modifier.find_all('i') if modifier else [])
+                    for name in icon.get('class', [])
+                    if name.startswith('g_mod_')
+                ]
+                timestamp = item.select_one('span.time')
+                record['time'] = timestamp.get_text(strip=True) if timestamp else ''
+                result['web_records'].append(record)
     except Exception as e:
         logger.error(f"网页解析错误: {e}")
     return result
 
 async def fetch_chart_ranking(cid: int, mode: int = 0):
-    url = "https://api.mugzone.net/api/ranking/list"
     account_uid, account_key = await required_malody_account()
-    params = {"key": account_key, "uid": account_uid, "cid": cid, "mode": mode, "from": 0, "t": int(time.time())}
-    async with httpx.AsyncClient(verify=False) as client:
-        resp = await client.get(url, params=params, headers={"User-Agent": "Malody 6.6.43"}, timeout=15)
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get("code") == 0: return data["data"]
-    return None
+    from src.plugins.MalodyVClientPlugin.MalodyAPI.core import _get
+
+    response = await asyncio.to_thread(
+        _get,
+        "ranking/list",
+        {"cid": cid, "mode": mode, "from": 0},
+        access_token=account_key,
+        uid=account_uid,
+        timeout=15,
+    )
+    return response.get("data")
 
 @rank_cmd.handle()
 async def handle_rank(bot: Bot, event: Event, args: Message = CommandArg()):

@@ -46,6 +46,9 @@ async def fetch_metadata(session: aiohttp.ClientSession, cid: str) -> dict:
     """获取谱面元数据（优先官方API，私服后备）"""
     data = await _official_metadata(cid)
     if data is None or data.get("code") != 0 or not data.get("items"):
+        from src.plugins.multiplatform.web_context import current_web_task
+        if current_web_task.get() is not None:
+            raise ValueError(f"无法获取 CID {cid} 的谱面信息，请稍后重试。")
         import time
         ts = int(time.time())
         from urllib.parse import urlencode
