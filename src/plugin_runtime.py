@@ -81,17 +81,12 @@ async def malody_store_account(qq: str | None = None):
 
     plugin = require("MalodyVClientPlugin")
     database = plugin.MalodyAPI.database.db
-    if not database.conn:
-        return None
     qq = qq if qq is not None else current_qq_user()
     if qq is None:
         return None
-    uid = await database.get_uid_by_qq(str(qq))
-    if not uid:
-        return None
-    user = await database.get_user(uid)
+    user = await database.get_user_by_qq(str(qq))
     if user and user.get("store_token"):
-        return str(uid), user["store_token"]
+        return str(user["uid"]), user["store_token"]
     return None
 
 
@@ -122,8 +117,7 @@ async def malody_web_cookies():
     plugin = require("MalodyVClientPlugin")
     database = plugin.MalodyAPI.database.db
     qq = current_qq_user()
-    uid = await database.get_uid_by_qq(str(qq)) if qq is not None and database.conn else None
-    user = await database.get_user(uid) if uid else None
+    user = await database.get_user_by_qq(str(qq)) if qq is not None else None
     raw = user.get("web_cookies") if user else None
     return parse_malody_cookies(raw) if raw else {}
 
