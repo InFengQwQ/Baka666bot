@@ -40,7 +40,7 @@
 ## 同步与发布
 
 - 每周日 0 点同步一次，只开 PR（`chore/sync-fork`），不自动合 `main`；上游 NapCat 不得覆盖本地冻结的 4.18.42；`DROP_PATHS` 跟着维护，`KEEP_PATHS` 只留子模块指针；出现未登记的二进制直接失败；冲突先用三行说明再等决定。
-- 镜像在 push `main` 时自动构建，tag 为构建日期加运行序号，另附 `latest`，compose 用 `latest`；x30a 每 6 小时只 `pull` 不重启（`~/bin/baka666bot-pull.sh`，有新镜像时写 `~/.local/state/baka666bot-pull/pending`），替换容器仍手动，换完把标签和 digest 记进部署文档。
+- 镜像在 push `main` 时自动构建，tag 为构建日期加运行序号，另附 `latest`，compose 用 `latest`；x30a 每 6 小时只 `pull` 不重启（`~/bin/baka666bot-pull.sh`，有新镜像时写 `~/.local/state/baka666bot-pull/pending`），替换容器仍手动，换完把标签和 digest 记进部署文档；重启用 `sudo docker-compose -p baka666bot up -d --no-deps bot`（项目名必须显式给，否则按目录名建出 `100_bot_1`）。
 - 子模块各自每周一把 `MCPsDE` 的同名分支合进 fork（4k 跟 `main`，其余跟 `baka666bot`），直接推；指针由 `Bump submodules` 每周一 2:00 开 PR（`chore/bump-submodules`）更新，合 PR 才进镜像，正文列子模块换进来的提交。
 
 ## 验证与交流
