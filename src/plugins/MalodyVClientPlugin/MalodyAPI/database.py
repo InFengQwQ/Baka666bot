@@ -27,7 +27,7 @@ class CloudDatabase:
         if web_task is not None:
             await self.connect()
             url = f"{web_task.api_base}/worker/tasks/{web_task.task_id}/account"
-            headers = {"X-Baka666-Worker-Token": web_task.worker_token}
+            headers = {"X-Baka666-Task-Grant": web_task.task_grant}
             params = {"refresh": "1"} if force_refresh else None
             try:
                 async with self.session.get(

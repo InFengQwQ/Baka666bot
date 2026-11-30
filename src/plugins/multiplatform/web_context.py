@@ -8,7 +8,7 @@ from dataclasses import dataclass
 class WebTaskContext:
     task_id: str
     api_base: str
-    worker_token: str
+    task_grant: str
 
 
 current_web_task: ContextVar[WebTaskContext | None] = ContextVar(

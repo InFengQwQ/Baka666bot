@@ -59,7 +59,7 @@ def _web_api_request(
         "use_store": use_store,
     }
     url = f"{web_task.api_base}/worker/tasks/{web_task.task_id}/malody"
-    headers = {"X-Baka666-Worker-Token": web_task.worker_token}
+    headers = {"X-Baka666-Task-Grant": web_task.task_grant}
     request_timeout = timeout or DEFAULT_TIMEOUT
 
     if files:

@@ -155,7 +155,7 @@ async def fetch_malody_webpage(url: str, *, headers: dict | None = None, timeout
         async with session.get(
             f"{web_task.api_base}/worker/tasks/{web_task.task_id}/malody/page",
             params={"url": url},
-            headers={"X-Baka666-Worker-Token": web_task.worker_token},
+            headers={"X-Baka666-Task-Grant": web_task.task_grant},
             allow_redirects=False,
         ) as response:
             payload = await response.json(content_type=None)

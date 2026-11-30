@@ -244,7 +244,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             task,
-            "worker-token",
             {},
         )
         bot.native_event = event
@@ -252,7 +251,7 @@ class WebAdapterTests(unittest.TestCase):
             WebTaskContext(
                 task_id="task-123",
                 api_base="https://malody.top/api/baka666bot",
-                worker_token="worker-token",
+                task_grant="task-grant",
             )
         )
         try:
@@ -284,7 +283,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             task,
-            "worker-token",
             {},
         )
         matcher = next(iter(_get_web_matchers()))
@@ -357,7 +355,6 @@ class WebAdapterTests(unittest.TestCase):
                 Mock(),
                 websocket,
                 task,
-                "worker-token",
                 files,
             )
             bot.native_event = event
@@ -451,7 +448,7 @@ class WebAdapterTests(unittest.TestCase):
                 WebTaskContext(
                     task_id=task_id,
                     api_base="https://malody.top/api/baka666bot",
-                    worker_token="worker-token",
+                    task_grant="task-grant",
                 )
             )
             try:
@@ -501,7 +498,7 @@ class WebAdapterTests(unittest.TestCase):
                     WebTaskContext(
                         task_id="web-rework",
                         api_base="https://malody.top/api/baka666bot",
-                        worker_token="worker-token",
+                        task_grant="task-grant",
                     )
                 )
                 try:
@@ -574,7 +571,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             task,
-            "worker-token",
             {},
         )
         matcher = next(iter(_get_web_matchers()))
@@ -628,7 +624,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             task,
-            "worker-token",
             {},
         )
         matcher = next(iter(_get_web_matchers()))
@@ -685,7 +680,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             task,
-            "worker-token",
             {},
         )
         matcher = next(iter(_get_web_matchers()))
@@ -758,7 +752,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             task,
-            "worker-token",
             {},
         )
         matcher = next(iter(_get_web_matchers()))
@@ -833,7 +826,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             task,
-            "worker-token",
             {},
         )
         matcher = next(iter(_get_web_matchers()))
@@ -959,10 +951,10 @@ class WebAdapterTests(unittest.TestCase):
         files = [{"id": str(index), "name": f"{index}.osu", "size": 8} for index in range(5)]
         with patch("src.plugins.multiplatform.web_adapter.MAX_FILE_BYTES", 8):
             with self.assertRaisesRegex(ValueError, "附件数量"):
-                asyncio.run(_download_inputs(session, "task", "token", files))
+                asyncio.run(_download_inputs(session, "task", "task-grant", files))
             with self.assertRaisesRegex(ValueError, "单文件"):
                 asyncio.run(
-                    _download_inputs(session, "task", "token", files[:1])
+                    _download_inputs(session, "task", "task-grant", files[:1])
                 )
         session.get.assert_called_once()
 
@@ -974,7 +966,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             websocket,
             {"taskId": "task-123"},
-            "worker-token",
             {},
         )
         nodes = [
@@ -1033,7 +1024,6 @@ class WebAdapterTests(unittest.TestCase):
             Mock(),
             Mock(),
             task,
-            "worker-token",
             {},
         )
         bot.native_event = event
@@ -1065,7 +1055,7 @@ class WebAdapterTests(unittest.TestCase):
             WebTaskContext(
                 task_id="task-123",
                 api_base="https://malody.top/api/baka666bot",
-                worker_token="worker-token",
+                task_grant="task-grant",
             )
         )
         response = Mock()

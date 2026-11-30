@@ -46,7 +46,6 @@ def _setting(name: str, default: Any) -> Any:
 
 WEB_BASE_URL = str(_setting("BAKA666_WEB_URL", "https://malody.top")).rstrip("/")
 API_BASE_URL = f"{WEB_BASE_URL}/api/baka666bot"
-WEB_WORKER_TOKEN = str(_setting("BAKA666_WEB_TOKEN", "")).strip()
 MAX_FILE_BYTES = 50 * 1024 * 1024
 MAX_FILES_PER_TASK = 4
 MAX_TASK_FILE_BYTES = MAX_FILE_BYTES * MAX_FILES_PER_TASK
@@ -348,7 +347,6 @@ class WebWorkerBot(OneBotBot):
         session: aiohttp.ClientSession,
         websocket: aiohttp.ClientWebSocketResponse,
         task: dict[str, Any],
-        worker_token: str,
         input_files: dict[str, Path],
     ):
         super().__init__(adapter, "1")
@@ -356,7 +354,7 @@ class WebWorkerBot(OneBotBot):
         self.websocket = websocket
         self.task = task
         self.task_id = str(task["taskId"])
-        self.worker_token = worker_token
+        self.task_grant = str(task.get("taskGrant") or "")
         self.input_files = input_files
         self.api_base_url = API_BASE_URL
         self.native_event: PrivateMessageEvent | None = None
@@ -652,7 +650,7 @@ class WebWorkerBot(OneBotBot):
         async with self.session.post(
             url,
             data=form,
-            headers={"X-Baka666-Worker-Token": self.worker_token},
+            headers={"X-Baka666-Task-Grant": self.task_grant},
             timeout=aiohttp.ClientTimeout(total=60),
             allow_redirects=False,
         ) as response:
@@ -798,7 +796,7 @@ def _make_event(
 async def _download_inputs(
     session: aiohttp.ClientSession,
     task_id: str,
-    worker_token: str,
+    task_grant: str,
     files: list[dict[str, Any]],
 ) -> tuple[dict[str, Path], tempfile.TemporaryDirectory]:
     temporary_directory = tempfile.TemporaryDirectory(prefix="baka666_web_")
@@ -818,7 +816,7 @@ async def _download_inputs(
             url = f"{API_BASE_URL}/worker/tasks/{task_id}/files/{file_id}"
             async with session.get(
                 url,
-                headers={"X-Baka666-Worker-Token": worker_token},
+                headers={"X-Baka666-Task-Grant": task_grant},
                 timeout=aiohttp.ClientTimeout(total=60),
                 allow_redirects=False,
             ) as response:
@@ -848,7 +846,6 @@ async def _execute_task(
     websocket: aiohttp.ClientWebSocketResponse,
     adapter: OneBotAdapter,
     task: dict[str, Any],
-    worker_token: str,
 ) -> None:
     task_id = str(task["taskId"])
     task_started_at = asyncio.get_running_loop().time()
@@ -859,7 +856,7 @@ async def _execute_task(
             _download_inputs(
                 session,
                 task_id,
-                worker_token,
+                str(task["taskGrant"]),
                 task.get("files") or [],
             ),
             timeout=MAX_WEB_TASK_RUNTIME_SECONDS,
@@ -870,7 +867,6 @@ async def _execute_task(
             session,
             websocket,
             task,
-            worker_token,
             input_files,
         )
         bot.native_event = event
@@ -878,7 +874,7 @@ async def _execute_task(
             WebTaskContext(
                 task_id=task_id,
                 api_base=API_BASE_URL,
-                worker_token=worker_token,
+                task_grant=str(task["taskGrant"]),
             )
         )
         remaining_runtime = (
@@ -1090,9 +1086,6 @@ def _handle_worker_task_finished(task: asyncio.Task) -> None:
 
 async def _run_worker() -> None:
     global _worker_websocket
-    if not WEB_WORKER_TOKEN:
-        logger.info("Baka666_web node is waiting for a registered worker credential")
-        return
     adapter = get_driver()._adapters.get("OneBot V11")
     if adapter is None:
         logger.error("Baka666_web adapter requires OneBot V11 to be registered")
@@ -1115,10 +1108,8 @@ async def _run_worker() -> None:
                             "type": "hello",
                             "nodeId": uuid4().hex,
                             "protocol": 1,
-                            "workerCredential": WEB_WORKER_TOKEN,
                         }
                     )
-                    worker_token = ""
                     delay = 5
                     heartbeat = asyncio.create_task(_worker_heartbeat(websocket))
                     task_handlers: set[asyncio.Task] = set()
@@ -1132,18 +1123,15 @@ async def _run_worker() -> None:
                                 continue
                             message_type = payload.get("type")
                             if message_type == "registered":
-                                worker_token = str(payload.get("workerToken") or "")
-                                if worker_token:
-                                    logger.info("Connected to Baka666_web task pool")
-                                    await websocket.send_json({"type": "ready"})
-                            elif message_type == "task" and worker_token:
+                                logger.info("Connected to Baka666_web task pool")
+                                await websocket.send_json({"type": "ready"})
+                            elif message_type == "task":
                                 task_handler = asyncio.create_task(
                                     _handle_worker_task(
                                         session,
                                         websocket,
                                         adapter,
                                         payload,
-                                        worker_token,
                                     )
                                 )
                                 task_handlers.add(task_handler)
@@ -1180,9 +1168,8 @@ async def _handle_worker_task(
     websocket: aiohttp.ClientWebSocketResponse,
     adapter: OneBotAdapter,
     task: dict[str, Any],
-    worker_token: str,
 ) -> None:
-    await _execute_task(session, websocket, adapter, task, worker_token)
+    await _execute_task(session, websocket, adapter, task)
     if not websocket.closed:
         try:
             await websocket.send_json({"type": "ready"})

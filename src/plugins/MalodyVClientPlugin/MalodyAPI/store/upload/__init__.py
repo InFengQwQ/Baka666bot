@@ -32,7 +32,7 @@ def upload_chart(uid: str, store_token: str, sid: str, cid: str, chart_path: str
             cid,
             web_task.api_base,
             web_task.task_id,
-            web_task.worker_token,
+            web_task.task_grant,
             timeout,
         )
 
@@ -127,7 +127,7 @@ def _upload_chart_for_web_task(
     cid: str,
     api_base: str,
     task_id: str,
-    worker_token: str,
+    task_grant: str,
     timeout: int,
 ) -> tuple:
     async def send_upload() -> dict:
@@ -153,7 +153,7 @@ def _upload_chart_for_web_task(
                 async with session.post(
                     url,
                     data=form,
-                    headers={"X-Baka666-Worker-Token": worker_token},
+                    headers={"X-Baka666-Task-Grant": task_grant},
                     allow_redirects=False,
                 ) as response:
                     payload = await response.json(content_type=None)

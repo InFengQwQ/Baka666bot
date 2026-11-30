@@ -21,7 +21,7 @@ class WebRuntimeTests(unittest.IsolatedAsyncioTestCase):
         context = WebTaskContext(
             task_id="task-123",
             api_base="https://malody.top/api/baka666bot",
-            worker_token="node-token",
+            task_grant="task-grant",
         )
         context_token = current_web_task.set(context)
         try:
@@ -56,6 +56,10 @@ class WebRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("Cookie", request_kwargs.get("headers", {}))
             self.assertNotIn("sessionid=never-forward", str(request_kwargs))
             self.assertFalse(request_kwargs["allow_redirects"])
+            self.assertEqual(
+                request_kwargs["headers"]["X-Baka666-Task-Grant"],
+                "task-grant",
+            )
         finally:
             current_web_task.reset(context_token)
 
@@ -67,7 +71,7 @@ class WebRuntimeTests(unittest.IsolatedAsyncioTestCase):
         context = WebTaskContext(
             task_id="task-123",
             api_base="https://malody.top/api/baka666bot",
-            worker_token="node-token",
+            task_grant="task-grant",
         )
         context_token = current_web_task.set(context)
         try:
@@ -102,8 +106,10 @@ class WebRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertTrue(result[0])
             self.assertIn("/worker/tasks/task-123/malody/chart-upload", session.post.call_args.args[0])
-            headers = session.post.call_args.kwargs["headers"]
-            self.assertEqual(headers["X-Baka666-Worker-Token"], "node-token")
+            self.assertEqual(
+                session.post.call_args.kwargs["headers"]["X-Baka666-Task-Grant"],
+                "task-grant",
+            )
             self.assertFalse(session.post.call_args.kwargs["allow_redirects"])
             form = session.post.call_args.kwargs["data"]
             form_fields = {
