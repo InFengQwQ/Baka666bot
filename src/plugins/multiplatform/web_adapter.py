@@ -1063,6 +1063,20 @@ async def _worker_heartbeat(websocket: aiohttp.ClientWebSocketResponse) -> None:
         await websocket.send_json({"type": "ping"})
 
 
+async def _reject_worker_redirect(
+    _session: aiohttp.ClientSession,
+    _trace_config_ctx: Any,
+    _params: aiohttp.TraceRequestRedirectParams,
+) -> None:
+    raise aiohttp.ClientError("Baka666_web connection redirect rejected")
+
+
+def _worker_trace_config() -> aiohttp.TraceConfig:
+    trace_config = aiohttp.TraceConfig()
+    trace_config.on_request_redirect.append(_reject_worker_redirect)
+    return trace_config
+
+
 def _worker_task_finished(task: asyncio.Task) -> None:
     global _worker_task
     if _worker_task is task:
@@ -1095,12 +1109,14 @@ async def _run_worker() -> None:
     while True:
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=15)
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with aiohttp.ClientSession(
+                timeout=timeout,
+                trace_configs=[_worker_trace_config()],
+            ) as session:
                 async with session.ws_connect(
                     _websocket_url(),
                     max_msg_size=1024 * 1024,
                     heartbeat=None,
-                    max_redirects=0,
                 ) as websocket:
                     _worker_websocket = websocket
                     await websocket.send_json(

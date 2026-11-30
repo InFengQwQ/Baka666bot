@@ -172,6 +172,189 @@ class WebAdapterTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "HTTPS"):
                 _websocket_url()
 
+    def test_worker_connection_uses_supported_aiohttp_websocket_arguments(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+        from src.plugins.multiplatform import web_adapter
+
+        class FakeWebSocket:
+            closed = False
+
+            def __init__(self):
+                self.send_json = AsyncMock()
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                raise StopAsyncIteration
+
+        class FakeWebSocketContext:
+            def __init__(self, websocket):
+                self.websocket = websocket
+
+            async def __aenter__(self):
+                return self.websocket
+
+            async def __aexit__(self, *_args):
+                return None
+
+        websocket = FakeWebSocket()
+        websocket_context = FakeWebSocketContext(websocket)
+        session = Mock()
+        session.__aenter__ = AsyncMock(return_value=session)
+        session.__aexit__ = AsyncMock(return_value=None)
+        session.ws_connect = Mock(
+            side_effect=lambda url, *, max_msg_size, heartbeat: websocket_context
+        )
+        session_factory = Mock(return_value=session)
+
+        async def run_worker_once():
+            with (
+                patch(
+                    "src.plugins.multiplatform.web_adapter.aiohttp.ClientSession",
+                    session_factory,
+                ),
+                patch(
+                    "src.plugins.multiplatform.web_adapter.asyncio.sleep",
+                    side_effect=asyncio.CancelledError,
+                ),
+                self.assertRaises(asyncio.CancelledError),
+            ):
+                await web_adapter._run_worker()
+
+        asyncio.run(run_worker_once())
+        session_factory.assert_called_once()
+        trace_configs = session_factory.call_args.kwargs["trace_configs"]
+        self.assertEqual(len(trace_configs), 1)
+        self.assertIn(
+            web_adapter._reject_worker_redirect,
+            trace_configs[0].on_request_redirect,
+        )
+        session.ws_connect.assert_called_once_with(
+            "wss://malody.top/api/baka666bot/worker",
+            max_msg_size=1024 * 1024,
+            heartbeat=None,
+        )
+
+    def test_worker_retries_after_a_connection_failure(self):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+        import aiohttp
+        from src.plugins.multiplatform import web_adapter
+
+        class FakeWebSocket:
+            closed = False
+
+            def __init__(self):
+                self.send_json = AsyncMock()
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                raise StopAsyncIteration
+
+        class FakeWebSocketContext:
+            def __init__(self, websocket):
+                self.websocket = websocket
+
+            async def __aenter__(self):
+                return self.websocket
+
+            async def __aexit__(self, *_args):
+                return None
+
+        websocket = FakeWebSocket()
+        first_session = Mock()
+        first_session.__aenter__ = AsyncMock(return_value=first_session)
+        first_session.__aexit__ = AsyncMock(return_value=None)
+        first_session.ws_connect = Mock(
+            side_effect=aiohttp.ClientConnectionError("offline")
+        )
+        second_session = Mock()
+        second_session.__aenter__ = AsyncMock(return_value=second_session)
+        second_session.__aexit__ = AsyncMock(return_value=None)
+        second_session.ws_connect = Mock(
+            side_effect=[
+                FakeWebSocketContext(websocket),
+            ]
+        )
+        session_factory = Mock(side_effect=[first_session, second_session])
+
+        async def heartbeat_until_cancelled(_websocket):
+            await asyncio.Future()
+
+        sleep = AsyncMock(side_effect=[None, asyncio.CancelledError])
+
+        async def run_worker_until_second_connection():
+            with (
+                patch(
+                    "src.plugins.multiplatform.web_adapter.aiohttp.ClientSession",
+                    session_factory,
+                ),
+                patch("src.plugins.multiplatform.web_adapter.asyncio.sleep", sleep),
+                patch(
+                    "src.plugins.multiplatform.web_adapter._worker_heartbeat",
+                    heartbeat_until_cancelled,
+                ),
+                self.assertRaises(asyncio.CancelledError),
+            ):
+                await web_adapter._run_worker()
+
+        asyncio.run(run_worker_until_second_connection())
+        self.assertEqual(session_factory.call_count, 2)
+        first_session.__aexit__.assert_awaited_once()
+        second_session.__aexit__.assert_awaited_once()
+        self.assertEqual(sleep.await_args_list[0].args, (5,))
+        self.assertEqual(
+            second_session.ws_connect.call_args.args,
+            ("wss://malody.top/api/baka666bot/worker",),
+        )
+
+    def test_worker_redirects_are_rejected_before_reconnecting(self):
+        import asyncio
+        import aiohttp
+        from aiohttp import web
+        from src.plugins.multiplatform.web_adapter import (
+            _worker_trace_config,
+        )
+        requests = []
+
+        async def redirect(_request):
+            requests.append("/worker")
+            raise web.HTTPFound("/unexpected-worker")
+
+        async def unexpected_worker(_request):
+            requests.append("/unexpected-worker")
+            return web.Response(status=101)
+
+        async def check_redirect_rejection():
+            app = web.Application()
+            app.router.add_get("/worker", redirect)
+            app.router.add_get("/unexpected-worker", unexpected_worker)
+            runner = web.AppRunner(app)
+            await runner.setup()
+            site = web.TCPSite(runner, "127.0.0.1", 0)
+            await site.start()
+            port = site._server.sockets[0].getsockname()[1]
+            try:
+                async with aiohttp.ClientSession(
+                    trace_configs=[_worker_trace_config()]
+                ) as session:
+                    with self.assertRaisesRegex(
+                        aiohttp.ClientError,
+                        "connection redirect rejected",
+                    ):
+                        await session.ws_connect(
+                            f"http://127.0.0.1:{port}/worker"
+                        )
+            finally:
+                await runner.cleanup()
+
+        asyncio.run(check_redirect_rejection())
+        self.assertEqual(requests, ["/worker"])
+
     def test_web_malody_dispatch_rejects_unreviewed_subcommands(self):
         import asyncio
 
