@@ -1063,8 +1063,16 @@ class WebAdapterTests(unittest.TestCase):
             buffer = io.BytesIO()
             with zipfile.ZipFile(buffer, "w") as archive:
                 archive.writestr("map.osu", b"beatmap")
+                archive.writestr("stepmania.tja", b"chart")
             archive_path.write_bytes(buffer.getvalue())
             _validate_web_rework_archive(archive_path)
+
+            with patch(
+                "src.plugins.multiplatform.web_adapter.MAX_WEB_REWORK_BEATMAPS",
+                1,
+            ):
+                with self.assertRaisesRegex(ValueError, "谱面数量超过网页处理上限"):
+                    _validate_web_rework_archive(archive_path)
 
             too_large_path = Path(directory) / "large.osz"
             buffer = io.BytesIO()

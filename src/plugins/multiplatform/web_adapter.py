@@ -53,6 +53,15 @@ MAX_WEB_REWORK_ARCHIVE_BYTES = 128 * 1024 * 1024
 MAX_WEB_REWORK_ARCHIVE_ENTRIES = 512
 MAX_WEB_REWORK_ARCHIVE_DEPTH = 2
 MAX_WEB_REWORK_BEATMAPS = 20
+_REWORK_CHART_SUFFIXES = frozenset(
+    {
+        ".vos", ".vow", ".1", ".bms", ".bme", ".bml", ".pms", ".dtx",
+        ".msd", ".ssq", ".sm", ".sma", ".ssc", ".sdf", ".dwi", ".pt",
+        ".ksf", ".ucs", ".dance", ".tja", ".ojn", ".xml", ".vox", ".ksh",
+        ".imd", ".mde", ".txt", ".json", ".mid", ".aff", ".drb",
+        ".mmg", ".mst",
+    }
+)
 MAX_WEB_TASK_RUNTIME_SECONDS = 180
 MAX_WEB_SHUTDOWN_DRAIN_SECONDS = 30
 _worker_task: asyncio.Task | None = None
@@ -230,7 +239,7 @@ def _validate_web_rework_archive(path: Path) -> None:
                     ):
                         raise ValueError("Rework 压缩包超过网页处理上限")
                     suffix = Path(item.filename).suffix.lower()
-                    if suffix in {".osu", ".mc"}:
+                    if suffix in {".osu", ".mc"} | _REWORK_CHART_SUFFIXES:
                         beatmap_count += 1
                         if beatmap_count > MAX_WEB_REWORK_BEATMAPS:
                             raise ValueError("Rework 谱面数量超过网页处理上限")
@@ -301,7 +310,7 @@ async def _validate_web_task_matcher(
     filename = _safe_name(data.get("name") or data.get("file"))
     suffix = Path(filename).suffix.lower()
     allowed_suffixes = {
-        "rework": {".osu", ".mc", ".osz", ".mcz", ".zip"},
+        "rework": {".osu", ".mc", ".osz", ".mcz", ".zip"} | _REWORK_CHART_SUFFIXES,
         "ma2om": {".mc", ".mcz", ".osz", ".zip"},
         "om2ma": {".osu", ".osz", ".zip"},
         "mrv2mr": {".mrv"},

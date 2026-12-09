@@ -20,6 +20,7 @@ Additional bundled components:
 - The bundled Playwright Chromium payload retains Chromium's notices alongside the browser files in `data/tools/playwright-browsers/`.
 - `NapCat.Shell/` contains a local NapCat runtime from [NapNeko/NapCatQQ](https://github.com/NapNeko/NapCatQQ). No license file or repository license metadata was present in the supplied runtime/source; this project does not assign a license to it.
 - The local Malody conversion tools include `ma2om.exe`, `mp32ogg.exe`, `ncm2mp3.exe`, `ncm2ogg.exe`, `DragUnzip.exe` and `inverse.py`. The source folder supplied no license metadata for these files; no license is assigned by this project.
+- The bundled rmstZ 20221022 converter page and `addin.js` are sourced from [lrfasd.github.io/rmstZ](https://lrfasd.github.io/rmstZ/rmstZ_20221022.html). The source page does not state a license, and this project does not assign one.
 - `MalodyVClientPlugin` documents protocol references to [Mugzone/Emiria](https://github.com/Mugzone/Emiria). The upstream repository does not declare a license, and this project does not claim a license for it.
 
 Python dependencies installed from `pyproject.toml` remain subject to the licenses shipped with their respective package distributions.
