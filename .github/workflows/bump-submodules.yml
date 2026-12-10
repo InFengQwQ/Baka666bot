@@ -50,7 +50,7 @@ jobs:
           if [ -n "$number" ]; then
             gh pr edit "$number" --body-file "$RUNNER_TEMP/submodules.md"
           else
-            gh pr create --base main --head chore/bump-submodules \
+            gh pr create --base baka666bot --head chore/bump-submodules \
               --title "chore: bump submodules" \
               --body-file "$RUNNER_TEMP/submodules.md"
           fi

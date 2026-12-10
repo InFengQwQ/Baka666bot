@@ -3,7 +3,7 @@ name: Publish image
 on:
   push:
     branches:
-      - main
+      - baka666bot
   workflow_dispatch:
     inputs:
       bot:

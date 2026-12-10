@@ -44,8 +44,8 @@ fi
 for path in $KEEP_PATHS; do
   # rev-parse resolves both blobs and submodule gitlinks; cat-file cannot
   # resolve a gitlink because the submodule commit is not in this object store.
-  if git rev-parse -q --verify "origin/main:$path" >/dev/null 2>&1; then
-    git checkout origin/main -- "$path"
+  if git rev-parse -q --verify "origin/${FORK_BRANCH:-baka666bot}:$path" >/dev/null 2>&1; then
+    git checkout "origin/${FORK_BRANCH:-baka666bot}" -- "$path"
   fi
 done
 
