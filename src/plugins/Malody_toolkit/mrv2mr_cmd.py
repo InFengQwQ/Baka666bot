@@ -5,6 +5,7 @@
 
 import asyncio
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import Optional
@@ -20,6 +21,7 @@ from nonebot.adapters.onebot.v11 import (
 from nonebot.log import logger
 
 from .mrv2mr import convert_mrv_to_mr
+from src.plugins.multiplatform.web_context import current_web_task
 
 
 # ==================== 工具函数 ====================
@@ -112,9 +114,30 @@ async def handle_mrv2mr(bot: Bot, event: MessageEvent):
         mr_path = temp_path / mr_name
 
         try:
-            ok = await asyncio.to_thread(
-                convert_mrv_to_mr, str(mrv_dest), str(mr_path)
-            )
+            if current_web_task.get() is None:
+                ok = await asyncio.to_thread(
+                    convert_mrv_to_mr, str(mrv_dest), str(mr_path)
+                )
+            else:
+                process = await asyncio.create_subprocess_exec(
+                    sys.executable,
+                    str(Path(__file__).with_name("mrv2mr.py")),
+                    str(mrv_dest),
+                    cwd=str(temp_path),
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=60)
+                except BaseException:
+                    if process.returncode is None:
+                        try:
+                            process.kill()
+                        except ProcessLookupError:
+                            pass
+                        await asyncio.shield(process.wait())
+                    raise
+                ok = process.returncode == 0 and mr_path.is_file()
             if not ok:
                 await mrv2mr_cmd.finish("❌ 转换失败，请检查 .mrv 文件是否有效。")
         except Exception as e:

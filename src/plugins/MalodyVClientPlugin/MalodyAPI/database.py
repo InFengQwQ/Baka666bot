@@ -3,6 +3,7 @@
 import aiohttp
 from nonebot.log import logger
 from .core import SITE_BASE, DEFAULT_TIMEOUT
+from src.plugins.multiplatform.web_context import current_web_task
 
 
 class CloudDatabase:
@@ -22,6 +23,35 @@ class CloudDatabase:
 
     async def fetch_session_by_qq(self, qq: str, force_refresh: bool = False) -> dict | None:
         """向 malody.top 请求该 QQ 号绑定的 Malody 账号及 session token。"""
+        web_task = current_web_task.get()
+        if web_task is not None:
+            await self.connect()
+            url = f"{web_task.api_base}/worker/tasks/{web_task.task_id}/account"
+            headers = {"X-Baka666-Task-Grant": web_task.task_grant}
+            params = {"refresh": "1"} if force_refresh else None
+            try:
+                async with self.session.get(
+                    url,
+                    params=params,
+                    headers=headers,
+                    allow_redirects=False,
+                ) as resp:
+                    payload = await resp.json(content_type=None)
+            except Exception as e:
+                logger.error(f"请求网页任务账号上下文失败: {e}")
+                return None
+
+            if not isinstance(payload, dict) or not payload.get("success"):
+                return None
+            data = payload.get("data")
+            if not isinstance(data, dict) or not data.get("uid"):
+                return None
+            return {
+                "uid": str(data["uid"]),
+                "access_token": "baka666-web-task-proxy",
+                "store_token": "baka666-web-task-proxy",
+            }
+
         qq_str = str(qq or "").strip()
         if not qq_str:
             return None

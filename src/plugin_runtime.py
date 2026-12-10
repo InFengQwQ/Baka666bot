@@ -78,6 +78,15 @@ def tool_path(name: str) -> Path:
 
 async def malody_store_account(qq: str | None = None):
     from nonebot import require
+    from src.plugins.multiplatform.web_context import current_web_task
+
+    web_task = current_web_task.get()
+    if web_task is not None:
+        plugin = require("MalodyVClientPlugin")
+        user = await plugin.MalodyAPI.database.db.fetch_session_by_qq("web")
+        if not user:
+            return None
+        return str(user["uid"]), user["store_token"]
 
     plugin = require("MalodyVClientPlugin")
     database = plugin.MalodyAPI.database.db
@@ -101,6 +110,10 @@ MALODY_DOWNLOAD_HINT = "请先登录并绑定 Malody 账号，或在 config/malo
 
 
 async def malody_download_account(qq: str | None = None):
+    from src.plugins.multiplatform.web_context import current_web_task
+
+    if current_web_task.get() is not None:
+        return await malody_store_account(qq)
     uid = credential("MALODY_DOWNLOAD_UID")
     token = credential("MALODY_DOWNLOAD_TOKEN")
     if uid and uid.isascii() and uid.isdigit() and token:
@@ -109,6 +122,10 @@ async def malody_download_account(qq: str | None = None):
 
 
 async def malody_web_cookies():
+    from src.plugins.multiplatform.web_context import current_web_task
+
+    if current_web_task.get() is not None:
+        return {}
     raw = credential("MALODY_WEB_COOKIES")
     if raw:
         return parse_malody_cookies(raw)
@@ -120,6 +137,43 @@ async def malody_web_cookies():
     user = await database.get_user_by_qq(str(qq)) if qq is not None else None
     raw = user.get("web_cookies") if user else None
     return parse_malody_cookies(raw) if raw else {}
+
+
+class MalodyWebPageResponse:
+    def __init__(self, status_code: int, text: str):
+        self.status_code = status_code
+        self.text = text
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"Malody 网页暂时不可用（HTTP {self.status_code}）")
+
+
+async def fetch_malody_webpage(url: str, *, headers: dict | None = None, timeout: int = 15):
+    from src.plugins.multiplatform.web_context import current_web_task
+
+    web_task = current_web_task.get()
+    if web_task is None:
+        return None
+
+    import aiohttp
+
+    request_timeout = aiohttp.ClientTimeout(total=timeout)
+    async with aiohttp.ClientSession(timeout=request_timeout) as session:
+        async with session.get(
+            f"{web_task.api_base}/worker/tasks/{web_task.task_id}/malody/page",
+            params={"url": url},
+            headers={"X-Baka666-Task-Grant": web_task.task_grant},
+            allow_redirects=False,
+        ) as response:
+            payload = await response.json(content_type=None)
+            if response.status >= 400 or not payload.get("success"):
+                raise RuntimeError(payload.get("error") or "Malody 网页暂时不可用")
+            data = payload.get("data") or {}
+            return MalodyWebPageResponse(
+                int(data.get("statusCode", 200)),
+                str(data.get("html") or ""),
+            )
 
 
 def parse_malody_cookies(raw: str) -> dict[str, str]:

@@ -1,4 +1,9 @@
-from src.plugin_runtime import required_malody_account, malody_web_cookies, osubot_font
+from src.plugin_runtime import (
+    fetch_malody_webpage,
+    required_malody_account,
+    malody_web_cookies,
+    osubot_font,
+)
 from nonebot import on_command
 from nonebot.adapters.onebot.v11 import Bot, Event, MessageSegment
 from nonebot.log import logger
@@ -66,11 +71,17 @@ f_sml   = osubot_font(30)
 async def fetch_web_top50() -> list:
     """从网页抓取玩家总榜前50（含等级/经验/游玩/Combo）"""
     headers = {"User-Agent": "Mozilla/5.0", "Cookie": "; ".join(k + "=" + v for k, v in (await malody_web_cookies()).items()), "Accept-Language": "zh-CN,zh;q=0.9"}
-    async with httpx.AsyncClient(verify=False) as client:
-        resp = await client.get(PLAYER_RANK_URL, headers=headers, timeout=20)
-        if resp.status_code != 200:
-            return []
-        soup = BeautifulSoup(resp.text, 'lxml')
+    resp = await fetch_malody_webpage(
+        PLAYER_RANK_URL,
+        headers=headers,
+        timeout=20,
+    )
+    if resp is None:
+        async with httpx.AsyncClient(verify=False) as client:
+            resp = await client.get(PLAYER_RANK_URL, headers=headers, timeout=20)
+    if resp.status_code != 200:
+        return []
+    soup = BeautifulSoup(resp.text, 'lxml')
 
     records = []
     # 前三名
@@ -128,18 +139,21 @@ async def fetch_web_top50() -> list:
 
 async def fetch_api_top100() -> list:
     """从 API 获取前100名基础数据（score/acc）"""
-    headers = {"User-Agent": "Malody 6.6.43"}
     account_uid, account_key = await required_malody_account()
+    from src.plugins.MalodyVClientPlugin.MalodyAPI.core import _get
+
     results = []
-    async with httpx.AsyncClient(verify=False) as client:
-        for offset in [0, 40, 80]:
-            t = int(time.time())
-            url = f"https://api.mugzone.net/api/ranking/global?key={account_key}&uid={account_uid}&mode=0&from={offset}&t={t}"
-            resp = await client.get(url, headers=headers, timeout=15)
-            if resp.status_code == 200:
-                data = resp.json()
-                if "data" in data and isinstance(data["data"], list):
-                    results.extend(data["data"])
+    for offset in [0, 40, 80]:
+        data = await asyncio.to_thread(
+            _get,
+            "ranking/global",
+            {"mode": "0", "from": str(offset)},
+            access_token=account_key,
+            uid=account_uid,
+            timeout=15,
+        )
+        if isinstance(data.get("data"), list):
+            results.extend(data["data"])
     return results[:100]
 
 async def merge_top100():
@@ -263,28 +277,25 @@ async def fetch_mm_top100() -> list:
         "Accept-Language": "zh-CN,zh;q=0.9",
     }
     account_uid, account_key = await required_malody_account()
+    from src.plugins.MalodyVClientPlugin.MalodyAPI.core import _get
+
     all_data = []
-    async with httpx.AsyncClient(verify=False) as client:
-        for offset in [0, 40, 80]:
-            params = {
+    for offset in [0, 40, 80]:
+        data = await asyncio.to_thread(
+            _get,
+            "ranking/global",
+            {
                 "mm": "1",
                 "mode": "0",
                 "from": str(offset),
                 "ver": "0",
-                "key": account_key,
-                "uid": str(account_uid),
-            }
-            resp = await client.get(
-                "https://api.mugzone.net/api/ranking/global",
-                params=params,
-                headers=headers,
-                timeout=15
-            )
-            if resp.status_code != 200:
-                continue
-            data = resp.json()
-            if data.get("code") == 0 and isinstance(data.get("data"), list):
-                all_data.extend(data["data"])
+            },
+            access_token=account_key,
+            uid=account_uid,
+            timeout=15,
+        )
+        if isinstance(data.get("data"), list):
+            all_data.extend(data["data"])
     all_data.sort(key=lambda x: x.get("rank", 9999))
     top100 = all_data[:100]
 
