@@ -42,7 +42,9 @@ if [ "$count" -gt 0 ] && ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
 fi
 
 for path in $KEEP_PATHS; do
-  if git cat-file -e "origin/main:$path" 2>/dev/null; then
+  # rev-parse resolves both blobs and submodule gitlinks; cat-file cannot
+  # resolve a gitlink because the submodule commit is not in this object store.
+  if git rev-parse -q --verify "origin/main:$path" >/dev/null 2>&1; then
     git checkout origin/main -- "$path"
   fi
 done
@@ -64,7 +66,11 @@ if [ -n "$conflicts" ]; then
   } >> "$notes"
 
   while IFS= read -r file; do
-    if git cat-file -e "HEAD:$file" 2>/dev/null; then
+    mode="$(git ls-tree HEAD -- "$file" | awk '{print $1}')"
+    if [ "$mode" = "160000" ]; then
+      sha="$(git rev-parse -q --verify "HEAD:$file")"
+      git update-index --add --cacheinfo "160000,$sha,$file"
+    elif [ -n "$mode" ]; then
       git checkout --ours -- "$file"
       git add -- "$file"
     else
