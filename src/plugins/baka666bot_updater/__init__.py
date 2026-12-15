@@ -30,8 +30,8 @@ __plugin_meta__ = PluginMetadata(
     usage="Bot 启动时从 BAKA666BOT_UPDATE_REPO 指定的仓库检查更新并同步主账号资料。",
 )
 
-DEFAULT_REPOSITORY = "MCPsDE/Baka666bot"
-DEFAULT_BRANCH = "main"
+DEFAULT_REPOSITORY = "InFengQwQ/Baka666bot"
+DEFAULT_BRANCH = "baka666bot"
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 UPDATE_MODE_ENV = "BAKA666BOT_UPDATE_MODE"
 UPDATE_REPO_ENV = "BAKA666BOT_UPDATE_REPO"
