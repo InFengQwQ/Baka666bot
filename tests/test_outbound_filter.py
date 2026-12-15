@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 from nonebot.adapters.onebot.v11 import Message, MessageSegment
+from nonebot.adapters.onebot.v11.exception import ActionFailed
 
 from src import outbound_filter
 
@@ -36,6 +37,14 @@ class _OneBotStub:
 class _CompatStub(_OneBotStub):
     def __init__(self):
         self.native_bot = object()
+
+
+class _RecordingBot(_OneBotStub):
+    def __init__(self):
+        self.calls = []
+
+    async def call_api(self, api, **data):
+        self.calls.append((api, data))
 
 
 class SpoolImageTests(unittest.IsolatedAsyncioTestCase):
@@ -111,6 +120,49 @@ class SpoolImageTests(unittest.IsolatedAsyncioTestCase):
         data = {"group_id": 1, "message": [image_segment(PNG)]}
         await outbound_filter._filter_calling_api(_CompatStub(), "send_msg", data)
         self.assertTrue(data["message"][0]["data"]["file"].startswith("base64://"))
+
+    async def test_rich_media_failure_notifies_the_target(self):
+        for data, target in (
+            (
+                {"group_id": 1, "message": [image_segment(PNG)]},
+                {"group_id": 1},
+            ),
+            (
+                {"user_id": 2, "message": [image_segment(PNG)]},
+                {"user_id": 2},
+            ),
+        ):
+            bot = _RecordingBot()
+            error = ActionFailed(
+                status="failed",
+                retcode=1200,
+                message="rich media transfer failed",
+            )
+            await outbound_filter._notify_rich_media_failure(
+                bot, error, "send_msg", data, None
+            )
+            self.assertEqual(
+                bot.calls,
+                [("send_msg", {"message": "图片过大，发不出去", **target})],
+            )
+
+    def test_failure_notice_is_not_filtered_as_chatter(self):
+        message, changed, reason = outbound_filter.filter_message(
+            "图片过大，发不出去"
+        )
+        self.assertFalse(changed)
+        self.assertEqual(reason, "allowed")
+
+    async def test_other_failures_are_ignored(self):
+        bot = _RecordingBot()
+        await outbound_filter._notify_rich_media_failure(
+            bot,
+            ActionFailed(status="failed", retcode=1200, message="network down"),
+            "send_msg",
+            {"group_id": 1, "message": [image_segment(PNG)]},
+            None,
+        )
+        self.assertEqual(bot.calls, [])
 
     async def test_forward_nodes_spool_images(self):
         bot = SimpleNamespace(type="OneBot V11")

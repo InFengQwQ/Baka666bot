@@ -479,6 +479,31 @@ async def _filter_calling_api(
         )
 
 
+async def _notify_rich_media_failure(
+    bot: Bot,
+    exception: Exception | None,
+    api: str,
+    data: dict[str, Any],
+    result: Any,
+) -> None:
+    if (
+        exception is None
+        or "rich media transfer failed" not in str(exception)
+        or not _is_real_onebot_bot(bot)
+        or api not in _MESSAGE_APIS
+        or not _is_qq_message_api(api, data)
+    ):
+        return
+    if data.get("group_id") is not None:
+        await bot.call_api(
+            "send_msg", message="图片过大，发不出去", group_id=data["group_id"]
+        )
+    elif data.get("user_id") is not None:
+        await bot.call_api(
+            "send_msg", message="图片过大，发不出去", user_id=data["user_id"]
+        )
+
+
 _installed = False
 
 
@@ -487,4 +512,5 @@ def install_outbound_message_filter() -> None:
     if _installed:
         return
     Bot.on_calling_api(_filter_calling_api)
+    Bot.on_called_api(_notify_rich_media_failure)
     _installed = True
