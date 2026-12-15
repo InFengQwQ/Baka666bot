@@ -26,6 +26,18 @@ def forward_node(content) -> dict:
     return {"type": "node", "data": {"name": "n", "uin": "1", "content": content}}
 
 
+class _OneBotStub:
+    type = "OneBot V11"
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+class _CompatStub(_OneBotStub):
+    def __init__(self):
+        self.native_bot = object()
+
+
 class SpoolImageTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -89,6 +101,16 @@ class SpoolImageTests(unittest.IsolatedAsyncioTestCase):
         bot = SimpleNamespace(type="OneBot V11")
         await outbound_filter._filter_calling_api(bot, "send_msg", data)
         self.assertTrue(data["message"][0]["data"]["file"].startswith("file://"))
+
+    async def test_hook_runs_on_bot_with_dynamic_getattr(self):
+        data = {"group_id": 1, "message": [image_segment(PNG)]}
+        await outbound_filter._filter_calling_api(_OneBotStub(), "send_msg", data)
+        self.assertTrue(data["message"][0]["data"]["file"].startswith("file://"))
+
+    async def test_hook_skips_compat_relay_bot(self):
+        data = {"group_id": 1, "message": [image_segment(PNG)]}
+        await outbound_filter._filter_calling_api(_CompatStub(), "send_msg", data)
+        self.assertTrue(data["message"][0]["data"]["file"].startswith("base64://"))
 
     async def test_forward_nodes_spool_images(self):
         bot = SimpleNamespace(type="OneBot V11")

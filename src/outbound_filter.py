@@ -398,7 +398,8 @@ def _is_qq_message_api(api: str, data: dict[str, Any]) -> bool:
 def _is_real_onebot_bot(bot: Bot) -> bool:
     # OneBotCompatBot is a OneBot subclass used to relay Discord/Telegram
     # events. QQ filtering must not alter those native platform responses.
-    if hasattr(bot, "native_bot"):
+    # Bot.__getattr__ answers any attribute name, so hasattr() is always true.
+    if "native_bot" in vars(bot):
         return False
     return getattr(bot, "type", "") == "OneBot V11"
 
