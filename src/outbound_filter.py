@@ -7,8 +7,15 @@ operational chatter out of groups without requiring every plugin to be edited.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import os
 import re
+import tempfile
+import time
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from nonebot.adapters import Bot
@@ -82,6 +89,16 @@ _MEDIA_TYPES = {
     "node",
 }
 _NON_CONTENT_TYPES = {"reply", "at"}
+
+# OneBot puts image bytes inline as base64; NapCat's reverse WebSocket drops
+# frames over 50 MiB, so images go through the tmp dir both containers share.
+_IMAGE_SPOOL_TTL = 24 * 3600
+_IMAGE_MAGIC = (
+    (b"\x89PNG\r\n\x1a\n", ".png"),
+    (b"GIF87a", ".gif"),
+    (b"GIF89a", ".gif"),
+    (b"\xff\xd8\xff", ".jpg"),
+)
 
 
 def _segment_type(segment: Any) -> str:
@@ -284,6 +301,73 @@ def filter_message(message: Any) -> tuple[Any, bool, str]:
     return message, False, "allowed"
 
 
+def _image_suffix(payload: bytes) -> str:
+    for magic, suffix in _IMAGE_MAGIC:
+        if payload.startswith(magic):
+            return suffix
+    if payload[:4] == b"RIFF" and payload[8:12] == b"WEBP":
+        return ".webp"
+    return ""
+
+
+def _prune_spool_dir(directory: Path, keep: Path) -> None:
+    cutoff = time.time() - _IMAGE_SPOOL_TTL
+    for entry in directory.glob("onebot-image-*"):
+        if entry == keep:
+            continue
+        try:
+            if entry.stat().st_mtime < cutoff:
+                entry.unlink()
+        except OSError:
+            continue
+
+
+def _spool_image(payload: bytes, suffix: str) -> str:
+    directory = Path(tempfile.gettempdir())
+    path = directory / f"onebot-image-{hashlib.sha1(payload).hexdigest()[:16]}{suffix}"
+    if not path.exists():
+        directory.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+        temporary.write_bytes(payload)
+        os.replace(temporary, path)
+    _prune_spool_dir(directory, path)
+    return path.resolve().as_uri()
+
+
+def _spool_images(message: Any) -> bool:
+    segments, kind = _as_segments(message)
+    if kind == "unknown":
+        return False
+    changed = False
+    for segment in segments:
+        if _segment_type(segment) != "image":
+            continue
+        data = (
+            segment.get("data")
+            if isinstance(segment, dict)
+            else getattr(segment, "data", None)
+        )
+        if not isinstance(data, dict):
+            continue
+        file = data.get("file")
+        if not isinstance(file, str) or not file.startswith("base64://"):
+            continue
+        try:
+            payload = base64.b64decode(file[len("base64://") :])
+        except (binascii.Error, ValueError):
+            continue
+        suffix = _image_suffix(payload)
+        if not suffix:
+            continue
+        try:
+            data["file"] = _spool_image(payload, suffix)
+        except OSError as exc:
+            logger.warning("[outbound-filter] failed to spool image: {}", exc)
+            continue
+        changed = True
+    return changed
+
+
 def _is_qq_message_api(api: str, data: dict[str, Any]) -> bool:
     if api in _QQ_MESSAGE_APIS:
         return True
@@ -340,29 +424,34 @@ async def _filter_calling_api(
 
     message = data.get("message")
     filtered, changed, reason = filter_message(message)
-    if not changed:
-        return
+    if changed:
+        if filtered is None:
+            logger.info(
+                "[outbound-filter] suppressed QQ notice: api={}, reason={}, text={!r}",
+                api,
+                reason,
+                str(message)[:240],
+            )
+            raise MockApiException(
+                {
+                    "status": "filtered",
+                    "reason": reason,
+                    "message": "non-constructive QQ notice suppressed",
+                }
+            )
 
-    if filtered is None:
-        logger.info(
-            "[outbound-filter] suppressed QQ notice: api={}, reason={}, text={!r}",
-            api,
-            reason,
+        data["message"] = filtered
+        message = filtered
+        logger.debug(
+            "[outbound-filter] removed non-constructive text from QQ message: {!r}",
             str(message)[:240],
         )
-        raise MockApiException(
-            {
-                "status": "filtered",
-                "reason": reason,
-                "message": "non-constructive QQ notice suppressed",
-            }
-        )
 
-    data["message"] = filtered
-    logger.debug(
-        "[outbound-filter] removed non-constructive text from QQ message: {!r}",
-        str(message)[:240],
-    )
+    if _spool_images(message):
+        logger.debug(
+            "[outbound-filter] spooled an image to file for api={}",
+            api,
+        )
 
 
 _installed = False

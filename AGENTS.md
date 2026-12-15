@@ -24,6 +24,7 @@
 - `.env`、`config/*.env`、`data/`、`NapCat.Shell/` 是本地状态，不入库。
 - `.env.example` 列全所有键，同一层级的键同进同出；空值能触发默认就写空，或统一写默认值，不混用。
 - 线上 compose 用 `env_file` 读 `.env`，不把值硬编码进 `environment`。
+- 发给 NapCat 的图片统一落 `TMPDIR`（compose 为 `/app/data/tmp`，NapCat 只读挂同一份 data）传 `file://`：OneBot 的 base64 会把反向 WS 单帧撑过 NapCat 的 50 MiB 上限直接断链；统一在 `src/outbound_filter.py` 的调用钩子里改写。
 
 ## 提交与分支
 
