@@ -94,7 +94,7 @@ async def malody_store_account(qq: str | None = None):
     if qq is None:
         return None
     user = await database.get_user_by_qq(str(qq))
-    if user and user.get("store_token"):
+    if user and user.get("uid") is not None and user.get("store_token"):
         return str(user["uid"]), user["store_token"]
     return None
 
