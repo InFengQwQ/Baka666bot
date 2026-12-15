@@ -1,14 +1,26 @@
 # MalodyAPI/database.py
 """云端账号绑定客户端（通过 malody.top HTTPS API 读取与获取 session token）。"""
+from urllib.parse import urlsplit, urlunsplit
+
 import aiohttp
 from nonebot.log import logger
 from .core import SITE_BASE, DEFAULT_TIMEOUT
 from src.plugins.multiplatform.web_context import current_web_task
 
 
+def _canonical_site_base(site_base: str) -> str:
+    """Use the production canonical hostname and avoid an API redirect."""
+    base = site_base.rstrip("/")
+    parts = urlsplit(base)
+    if parts.hostname and parts.hostname.lower() == "malody.top":
+        netloc = "www.malody.top" + (f":{parts.port}" if parts.port else "")
+        return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)).rstrip("/")
+    return base
+
+
 class CloudDatabase:
     def __init__(self, site_base: str = None):
-        self.site_base = (site_base or SITE_BASE).rstrip("/")
+        self.site_base = _canonical_site_base(site_base or SITE_BASE)
         self.session: aiohttp.ClientSession | None = None
 
     async def connect(self):
@@ -61,13 +73,27 @@ class CloudDatabase:
         if force_refresh:
             params["refresh"] = "1"
         try:
-            async with self.session.get(url, params=params) as resp:
+            async with self.session.get(url, params=params, allow_redirects=False) as resp:
+                if resp.status != 200:
+                    try:
+                        error_payload = await resp.json(content_type=None)
+                    except (aiohttp.ContentTypeError, aiohttp.ClientPayloadError, ValueError):
+                        error_payload = None
+                    code = error_payload.get("code") if isinstance(error_payload, dict) else None
+                    logger.warning(
+                        "malody.top session token API returned HTTP %s (code=%s)",
+                        resp.status,
+                        code or "unknown",
+                    )
+                    return None
                 payload = await resp.json(content_type=None)
         except Exception as e:
-            logger.error(f"请求 malody.top session token 失败: {e}")
+            logger.error(f"请求 malody.top session token 失败: {type(e).__name__}")
             return None
 
         if not isinstance(payload, dict) or not payload.get("success"):
+            code = payload.get("code") if isinstance(payload, dict) else None
+            logger.warning("malody.top session token API rejected the lookup (code=%s)", code or "unknown")
             return None
         data = payload.get("data")
         if not isinstance(data, dict) or not data.get("access_token"):
