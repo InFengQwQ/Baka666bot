@@ -29,6 +29,7 @@ _QQ_MESSAGE_APIS = {
     "send_private_msg",
     "send_group_forward_msg",
     "send_private_forward_msg",
+    "send_forward_msg",
 }
 _MESSAGE_APIS = {
     "send_msg",
@@ -36,6 +37,7 @@ _MESSAGE_APIS = {
     "send_private_msg",
     "send_group_forward_msg",
     "send_private_forward_msg",
+    "send_forward_msg",
 }
 
 # These are intentionally semantic categories rather than a list of complete
@@ -241,6 +243,19 @@ def _filter_forward_nodes(data: dict[str, Any]) -> tuple[bool, str]:
     return changed, "filtered_forward_nodes" if changed else "allowed"
 
 
+def _spool_forward_images(data: dict[str, Any]) -> bool:
+    key = "messages" if data.get("messages") is not None else "message"
+    nodes = data.get(key)
+    if not isinstance(nodes, list):
+        return False
+    changed = False
+    for node in nodes:
+        content = _node_content(node)
+        if content is not None and _spool_images(content):
+            changed = True
+    return changed
+
+
 def filter_message(message: Any) -> tuple[Any, bool, str]:
     """Filter a OneBot message.
 
@@ -400,7 +415,11 @@ async def _filter_calling_api(
     ):
         return
 
-    if api in {"send_group_forward_msg", "send_private_forward_msg"}:
+    if api in {
+        "send_group_forward_msg",
+        "send_private_forward_msg",
+        "send_forward_msg",
+    }:
         changed, reason = _filter_forward_nodes(data)
         if changed and reason == "non_constructive_forward":
             logger.info(
@@ -418,6 +437,11 @@ async def _filter_calling_api(
         if changed:
             logger.debug(
                 "[outbound-filter] removed non-constructive QQ forward nodes: api={}",
+                api,
+            )
+        if _spool_forward_images(data):
+            logger.debug(
+                "[outbound-filter] spooled a forward image to file for api={}",
                 api,
             )
         return
