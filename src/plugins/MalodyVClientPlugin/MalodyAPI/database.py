@@ -12,8 +12,8 @@ def _canonical_site_base(site_base: str) -> str:
     """Use the production canonical hostname and avoid an API redirect."""
     base = site_base.rstrip("/")
     parts = urlsplit(base)
-    if parts.hostname and parts.hostname.lower() == "malody.top":
-        netloc = "www.malody.top" + (f":{parts.port}" if parts.port else "")
+    if parts.hostname and parts.hostname.lower() in {"malody.top", "www.malody.top"}:
+        netloc = "malody.top" + (f":{parts.port}" if parts.port else "")
         return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment)).rstrip("/")
     return base
 
