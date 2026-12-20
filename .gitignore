@@ -49,6 +49,9 @@ src/plugins/Malody_toolkit/tools/*.zip
 # Local NapCat runtime (embeds its own QQ build, ~350 MB)
 NapCat.Shell/
 
+# Machine-specific notes: local paths, ports, accounts
+LOCAL.md
+
 # OS and editor junk
 .DS_Store
 Thumbs.db
