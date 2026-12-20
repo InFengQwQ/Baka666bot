@@ -83,11 +83,12 @@ def patched_save(self, fp, format=None, **params):
     else:
         return _original_save(self, fp, format=format, **params)
 
+# 水印补丁停用：上游决定取消出图水印，保留代码便于恢复
 # 保存原始的 save 方法
 _original_save = Image.Image.save
 
 # 应用猴子补丁
-Image.Image.save = patched_save
+# Image.Image.save = patched_save
 
 #---------------------------------------------------------------------#
 
