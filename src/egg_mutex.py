@@ -30,21 +30,15 @@ def message_claim_payload(bot_id: str, event: Any) -> dict[str, str]:
     group_id = str(event.group_id)
     user_id = str(event.user_id)
     event_time = int(event.time)
-    sequence = getattr(event, "real_seq", None)
     original_message = getattr(event, "original_message", None)
     if original_message is None:
         original_message = event.get_message()
-    if sequence is not None and str(sequence).isdigit() and int(sequence) > 0:
-        identity = [group_id, user_id, event_time, "sequence", str(sequence)]
-        identity_kind = "sequence"
-    else:
-        identity = [group_id, user_id, event_time, "message", str(original_message)]
-        identity_kind = "fingerprint"
+    identity = [group_id, user_id, event_time, "message", str(original_message)]
 
     payload = {
         "message_key": _digest(identity),
         "bot_id": str(bot_id),
-        "identity_kind": identity_kind,
+        "identity_kind": "fingerprint",
     }
     command = event.get_plaintext().lstrip().split(maxsplit=1)[0].lstrip("/").lower()
     action = _UPDATE_COMMANDS.get(command)

@@ -23,13 +23,14 @@ def make_event(*, text="/test", user_id="10001", real_seq=731):
 
 
 class MessageClaimPayloadTests(unittest.TestCase):
-    def test_same_message_has_same_key_for_different_bot_accounts(self):
-        event = make_event()
-        first = message_claim_payload("30001", event)
-        second = message_claim_payload("30002", event)
+    def test_same_message_has_same_key_when_bot_accounts_report_different_sequences(self):
+        first_event = make_event(real_seq=731)
+        second_event = make_event(real_seq=732)
+        first = message_claim_payload("30001", first_event)
+        second = message_claim_payload("30002", second_event)
 
         self.assertEqual(first["message_key"], second["message_key"])
-        self.assertEqual(first["identity_kind"], "sequence")
+        self.assertEqual(first["identity_kind"], "fingerprint")
         self.assertEqual(first["bot_id"], "30001")
         self.assertEqual(second["bot_id"], "30002")
 
@@ -54,7 +55,7 @@ class MessageClaimPayloadTests(unittest.TestCase):
 
 
 class SharedMessageClaimTests(unittest.IsolatedAsyncioTestCase):
-    async def test_only_one_bot_claims_the_same_remote_message(self):
+    async def test_only_one_bot_claims_the_same_message_with_different_sequences(self):
         claimed_keys = set()
 
         async def remote_claim(payload):
@@ -63,10 +64,11 @@ class SharedMessageClaimTests(unittest.IsolatedAsyncioTestCase):
             claimed_keys.add(payload["message_key"])
             return {"success": True, "data": {"claimed": True}}
 
-        event = make_event()
+        first_event = make_event(real_seq=731)
+        second_event = make_event(real_seq=732)
         results = await asyncio.gather(
-            claim_egg_message("30001", event, request=remote_claim),
-            claim_egg_message("30002", event, request=remote_claim),
+            claim_egg_message("30001", first_event, request=remote_claim),
+            claim_egg_message("30002", second_event, request=remote_claim),
         )
 
         self.assertEqual(sum(results), 1)
