@@ -4,30 +4,39 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from dataclasses import dataclass
 import hashlib
 from io import BytesIO
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
+import tempfile
 from urllib.request import Request, urlopen
 import urllib.error
 import urllib.request
+from contextlib import contextmanager
+from typing import Iterator
 
 from PIL import Image
 
-from nonebot import get_driver, logger, on_request
+from nonebot import get_driver, logger, on_command, on_request
 from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import Bot, GroupRequestEvent
+from nonebot.matcher import Matcher
+from nonebot.permission import SUPERUSER
 from nonebot.plugin import PluginMetadata
 from nonebot.rule import Rule
+
+from .messages import MESSAGES
 
 
 __plugin_meta__ = PluginMetadata(
     name="Baka666Bot 自动更新",
-    description="启动时更新 Baka666Bot、同步 QQ 账号资料并检查总群状态。",
-    usage="Bot 启动时自动检查更新并同步主账号头像和昵称。",
+    description="启动时检查更新，也可手动检查或应用更新。",
+    usage="/检查更新 查看远程提交差异；确认有更新后运行 /手动更新。",
 )
 
 REPOSITORY = "MCPsDE/Baka666bot"
@@ -35,10 +44,64 @@ BRANCH = "main"
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 UPDATE_MODE_ENV = "BAKA666BOT_UPDATE_MODE"
 GITHUB_COMMIT_API = f"https://api.github.com/repos/{REPOSITORY}/commits/{BRANCH}"
+_UPDATE_STATE_ID = hashlib.sha256(
+    str(PROJECT_ROOT.resolve()).encode("utf-8")
+).hexdigest()[:20]
+_UPDATE_STATE_PATH = Path(tempfile.gettempdir()) / f"baka666bot-updater-{_UPDATE_STATE_ID}.sqlite3"
 MAIN_ACCOUNT_QQ = 1469429
 MAIN_GROUP_ID = 451586654
 QQ_AVATAR_URL = "https://q1.qlogo.cn/g?b=qq&nk={qq}&s=640"
 MAX_AVATAR_BYTES = 5 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class UpdateCheck:
+    local_commit: str
+    remote_commit: str
+    behind_count: int
+    ahead_count: int
+    has_local_changes: bool
+
+
+class UpdateCheckRequired(RuntimeError):
+    pass
+
+
+class NoUpdateAvailable(RuntimeError):
+    pass
+
+
+class UpdateCheckChanged(RuntimeError):
+    pass
+
+
+class UnsafeUpdate(RuntimeError):
+    pass
+
+
+class WrongBranch(RuntimeError):
+    pass
+
+
+@contextmanager
+def _update_database(path: Path) -> Iterator[sqlite3.Connection]:
+    database = sqlite3.connect(path, timeout=1800)
+    try:
+        database.execute(
+            "CREATE TABLE IF NOT EXISTS update_check ("
+            "id INTEGER PRIMARY KEY CHECK (id = 1), "
+            "local_commit TEXT NOT NULL, remote_commit TEXT NOT NULL, "
+            "behind_count INTEGER NOT NULL, ahead_count INTEGER NOT NULL, "
+            "has_local_changes INTEGER NOT NULL)"
+        )
+        database.execute("BEGIN IMMEDIATE")
+        yield database
+        database.commit()
+    except BaseException:
+        database.rollback()
+        raise
+    finally:
+        database.close()
 
 
 def _local_env_value(name: str) -> str:
@@ -97,7 +160,74 @@ def _latest_remote_commit() -> str:
 
 
 def _working_tree_has_changes() -> bool:
-    return bool(_run_git("status", "--porcelain", "--untracked-files=all"))
+    return bool(_run_git(
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+        "--",
+        ".",
+        ":(exclude)COMMANDS.md",
+    ))
+
+
+def _update_conflicts_with_untracked_files(
+    local_commit: str,
+    remote_commit: str,
+) -> bool:
+    added_paths = _run_git(
+        "diff",
+        "--no-renames",
+        "--name-only",
+        "--diff-filter=A",
+        "-z",
+        f"{local_commit}..{remote_commit}",
+    ).split("\0")
+    for added_path in added_paths:
+        if not added_path:
+            continue
+        path = PROJECT_ROOT / Path(*added_path.split("/"))
+        if os.path.lexists(path):
+            return True
+        if any(parent.exists() and not parent.is_dir() for parent in path.parents):
+            return True
+    return False
+
+
+def _inspect_update_status() -> UpdateCheck:
+    if _run_git("branch", "--show-current") != BRANCH:
+        raise WrongBranch
+
+    origin = _run_git("remote", "get-url", "origin")
+    if REPOSITORY.lower() not in origin.lower():
+        raise RuntimeError("origin is not the published Baka666Bot repository")
+
+    local_commit = _run_git("rev-parse", "HEAD")
+    remote_commit = _latest_remote_commit()
+    if local_commit != remote_commit:
+        _run_git("fetch", "--prune", "origin", BRANCH, timeout=900)
+        fetched_commit = _run_git("rev-parse", "FETCH_HEAD")
+        if fetched_commit != remote_commit:
+            raise RuntimeError("Fetched commit does not match the GitHub main branch")
+        behind_count = int(_run_git(
+            "rev-list", "--count", f"{local_commit}..{remote_commit}"
+        ))
+        ahead_count = int(_run_git(
+            "rev-list", "--count", f"{remote_commit}..{local_commit}"
+        ))
+    else:
+        behind_count = 0
+        ahead_count = 0
+
+    return UpdateCheck(
+        local_commit=local_commit,
+        remote_commit=remote_commit,
+        behind_count=behind_count,
+        ahead_count=ahead_count,
+        has_local_changes=(
+            _working_tree_has_changes()
+            or _update_conflicts_with_untracked_files(local_commit, remote_commit)
+        ),
+    )
 
 
 def _restore_previous_commit(previous_commit: str) -> None:
@@ -107,9 +237,6 @@ def _restore_previous_commit(previous_commit: str) -> None:
 
 def _apply_update(target_commit: str, previous_commit: str) -> None:
     try:
-        # Remove non-ignored files first so an untracked path cannot block a
-        # tracked file introduced by the published version.
-        _run_git("clean", "-fd", timeout=300)
         _run_git("reset", "--hard", target_commit)
         _run_git("submodule", "sync", "--recursive", timeout=300)
         _run_git("submodule", "update", "--init", "--recursive", "--force", timeout=900)
@@ -120,6 +247,63 @@ def _apply_update(target_commit: str, previous_commit: str) -> None:
         raise
 
 
+class ManualUpdateCoordinator:
+    def __init__(self, database_path: Path = _UPDATE_STATE_PATH) -> None:
+        self._database_path = database_path
+
+    def check(self) -> UpdateCheck:
+        with _update_database(self._database_path) as database:
+            database.execute("DELETE FROM update_check WHERE id = 1")
+            database.commit()
+            database.execute("BEGIN IMMEDIATE")
+            checked = _inspect_update_status()
+            database.execute(
+                "INSERT OR REPLACE INTO update_check "
+                "(id, local_commit, remote_commit, behind_count, ahead_count, has_local_changes) "
+                "VALUES (1, ?, ?, ?, ?, ?)",
+                (
+                    checked.local_commit,
+                    checked.remote_commit,
+                    checked.behind_count,
+                    checked.ahead_count,
+                    int(checked.has_local_changes),
+                ),
+            )
+            return checked
+
+    def apply(self) -> str:
+        with _update_database(self._database_path) as database:
+            row = database.execute(
+                "SELECT local_commit, remote_commit, behind_count, ahead_count, has_local_changes "
+                "FROM update_check WHERE id = 1"
+            ).fetchone()
+            checked = UpdateCheck(*row[:-1], bool(row[-1])) if row else None
+            if checked is None:
+                raise UpdateCheckRequired
+            try:
+                if checked.behind_count <= 0:
+                    raise NoUpdateAvailable
+                if checked.ahead_count or checked.has_local_changes:
+                    raise UnsafeUpdate
+
+                current = _inspect_update_status()
+                if current.local_commit != checked.local_commit:
+                    raise UpdateCheckChanged
+                if current.behind_count <= 0:
+                    raise NoUpdateAvailable
+                if current.ahead_count or current.has_local_changes:
+                    raise UnsafeUpdate
+
+                _apply_update(current.remote_commit, current.local_commit)
+            except BaseException:
+                database.execute("DELETE FROM update_check WHERE id = 1")
+                database.commit()
+                raise
+
+            database.execute("DELETE FROM update_check WHERE id = 1")
+            return current.remote_commit
+
+
 def _check_and_update() -> str | None:
     if _is_development_mode():
         logger.info(
@@ -128,30 +312,110 @@ def _check_and_update() -> str | None:
         )
         return None
 
-    origin = _run_git("remote", "get-url", "origin")
-    if REPOSITORY.lower() not in origin.lower():
-        logger.warning("Baka666Bot auto-update skipped because origin is not {}", REPOSITORY)
-        return None
+    with _update_database(_UPDATE_STATE_PATH):
+        status = _inspect_update_status()
+        if status.has_local_changes:
+            logger.warning("Baka666Bot update skipped because the working tree contains local changes")
+            return None
+        if status.ahead_count:
+            logger.warning(
+                "Baka666Bot update skipped because the local branch is ahead of GitHub by {} commit(s)",
+                status.ahead_count,
+            )
+            return None
+        if status.behind_count == 0:
+            logger.info("Baka666Bot is already up to date ({})", status.local_commit[:7])
+            return None
 
-    local_commit = _run_git("rev-parse", "HEAD")
-    remote_commit = _latest_remote_commit()
-    has_local_changes = _working_tree_has_changes()
-    if local_commit == remote_commit and not has_local_changes:
-        logger.info("Baka666Bot is already up to date ({})", local_commit[:7])
-        return None
+        logger.info(
+            "Baka666Bot update found. Local {}, GitHub {}",
+            status.local_commit[:7],
+            status.remote_commit[:7],
+        )
+        _apply_update(status.remote_commit, status.local_commit)
+        return status.remote_commit
 
-    logger.info(
-        "Baka666Bot update found. Local {}, GitHub {}",
-        local_commit[:7],
-        remote_commit[:7],
+
+manual_update_coordinator = ManualUpdateCoordinator()
+
+
+check_update_command = on_command(
+    "检查更新",
+    aliases={"checkupdate"},
+    permission=SUPERUSER,
+    priority=1,
+    block=True,
+)
+
+
+@check_update_command.handle()
+async def _handle_check_update(matcher: Matcher) -> None:
+    if await asyncio.to_thread(_is_development_mode):
+        await matcher.finish(MESSAGES["dev_check"])
+
+    try:
+        status = await asyncio.to_thread(manual_update_coordinator.check)
+    except WrongBranch:
+        await matcher.finish(MESSAGES["wrong_branch"])
+    except Exception:
+        logger.exception("Baka666Bot manual update check failed")
+        await matcher.finish(MESSAGES["check_failed"])
+
+    if status.ahead_count:
+        await matcher.finish(MESSAGES["ahead"].format(
+            ahead=status.ahead_count,
+            behind=status.behind_count,
+        ))
+    if status.behind_count == 0:
+        await matcher.finish(MESSAGES["latest"].format(local=status.local_commit[:7]))
+    if status.has_local_changes:
+        await matcher.finish(MESSAGES["dirty"].format(behind=status.behind_count))
+
+    await matcher.finish(
+        MESSAGES["available"].format(
+            behind=status.behind_count,
+            local=status.local_commit[:7],
+            remote=status.remote_commit[:7],
+        )
     )
-    _run_git("fetch", "--prune", "origin", BRANCH, timeout=900)
-    fetched_commit = _run_git("rev-parse", "FETCH_HEAD")
-    if fetched_commit != remote_commit:
-        raise RuntimeError("Fetched commit does not match the GitHub main branch")
 
-    _apply_update(remote_commit, local_commit)
-    return remote_commit
+
+manual_update_command = on_command(
+    "手动更新",
+    aliases={"manualupdate"},
+    permission=SUPERUSER,
+    priority=1,
+    block=True,
+)
+
+
+@manual_update_command.handle()
+async def _handle_manual_update(matcher: Matcher) -> None:
+    if await asyncio.to_thread(_is_development_mode):
+        await matcher.finish(MESSAGES["dev_apply"])
+
+    try:
+        updated_commit = await asyncio.to_thread(manual_update_coordinator.apply)
+    except UpdateCheckRequired:
+        await matcher.finish(MESSAGES["need_check"])
+    except NoUpdateAvailable:
+        await matcher.finish(MESSAGES["no_update"])
+    except UpdateCheckChanged:
+        await matcher.finish(MESSAGES["changed"])
+    except UnsafeUpdate:
+        await matcher.finish(MESSAGES["unsafe"])
+    except WrongBranch:
+        await matcher.finish(MESSAGES["wrong_branch"])
+    except Exception:
+        logger.exception("Baka666Bot manual update failed")
+        await matcher.finish(MESSAGES["apply_failed"])
+
+    try:
+        await matcher.send(MESSAGES["restarting"].format(commit=updated_commit[:7]))
+    except Exception:
+        logger.exception("Baka666Bot updated but the restart notice could not be sent")
+    os.chdir(PROJECT_ROOT)
+    os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 @get_driver().on_startup

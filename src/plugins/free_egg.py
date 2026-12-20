@@ -5,6 +5,8 @@ from nonebot.adapters.onebot.v11 import GroupMessageEvent, Bot
 from nonebot.matcher import Matcher
 from nonebot.rule import Rule
 
+from src.egg_mutex import MessageClaimUnavailable, claim_egg_message
+
 EGG_EMOJI_ID = '188'
 
 
@@ -35,6 +37,20 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent, matcher: Matc
             # Only this matcher instance is blocked, not all future messages.
             matcher.stop_propagation()
             return
+    except Exception as error:
+        logger.debug('free_egg: reaction lookup unavailable ({})', type(error).__name__)
+
+    try:
+        claimed = await claim_egg_message(str(bot.self_id), event)
+    except MessageClaimUnavailable:
+        logger.warning('free_egg: shared message claim unavailable; group command skipped')
+        matcher.stop_propagation()
+        return
+    if not claimed:
+        matcher.stop_propagation()
+        return
+
+    try:
         await bot.call_api('set_msg_emoji_like', message_id=event.message_id,
                            emoji_id=EGG_EMOJI_ID, set=True)
     except Exception as error:
