@@ -26,30 +26,45 @@ def _digest(parts: list[Any]) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def message_claim_payload(bot_id: str, event: Any) -> dict[str, str]:
+def message_claim_payload(bot_id: str, event: Any) -> dict[str, Any]:
     group_id = str(event.group_id)
     user_id = str(event.user_id)
     event_time = int(event.time)
-    message_id = getattr(event, "message_id", None)
     sequence = getattr(event, "real_seq", None)
+    message_id = getattr(event, "message_id", None)
     original_message = getattr(event, "original_message", None)
     if original_message is None:
         original_message = event.get_message()
+    identities = []
     if message_id is not None and str(message_id).isdigit() and int(message_id) > 0:
-        identity = [group_id, user_id, "message_id", str(message_id)]
-        identity_kind = "sequence"
-    elif sequence is not None and str(sequence).isdigit() and int(sequence) > 0:
-        identity = [group_id, user_id, event_time, "sequence", str(sequence)]
-        identity_kind = "sequence"
-    else:
-        identity = [group_id, user_id, event_time, "message", str(original_message)]
-        identity_kind = "fingerprint"
+        identities.append((
+            [group_id, user_id, "message_id", str(message_id)],
+            "sequence",
+        ))
+    if sequence is not None and str(sequence).isdigit() and int(sequence) > 0:
+        identities.append((
+            [group_id, user_id, event_time, "sequence", str(sequence)],
+            "sequence",
+        ))
+    identities.append((
+        [group_id, user_id, event_time, "message", str(original_message)],
+        "fingerprint",
+    ))
+    message_keys = list({
+        _digest(identity): kind
+        for identity, kind in identities
+    }.items())
+    identity_kind = "sequence" if len(identities) > 1 else "fingerprint"
 
     payload = {
-        "message_key": _digest(identity),
+        "message_key": message_keys[0][0],
         "bot_id": str(bot_id),
         "identity_kind": identity_kind,
     }
+    payload["message_keys"] = [
+        {"key": key, "identity_kind": kind}
+        for key, kind in message_keys
+    ]
     command = event.get_plaintext().lstrip().split(maxsplit=1)[0].lstrip("/").lower()
     action = _UPDATE_COMMANDS.get(command)
     if action:
@@ -58,7 +73,7 @@ def message_claim_payload(bot_id: str, event: Any) -> dict[str, str]:
     return payload
 
 
-async def _post_claim(payload: dict[str, str]) -> dict[str, Any]:
+async def _post_claim(payload: dict[str, Any]) -> dict[str, Any]:
     async with httpx.AsyncClient() as client:
         response = await client.post(MESSAGE_CLAIM_URL, json=payload)
         response.raise_for_status()
@@ -69,7 +84,7 @@ async def claim_egg_message(
     bot_id: str,
     event: Any,
     *,
-    request: Callable[[dict[str, str]], Awaitable[dict[str, Any]]] | None = None,
+    request: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
 ) -> bool:
     try:
         response = await (request or _post_claim)(message_claim_payload(bot_id, event))

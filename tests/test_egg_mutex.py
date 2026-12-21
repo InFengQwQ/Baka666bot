@@ -24,7 +24,7 @@ def make_event(*, text="/test", user_id="10001", message_id=901, real_seq=731):
 
 
 class MessageClaimPayloadTests(unittest.TestCase):
-    def test_same_message_has_same_key_when_bot_accounts_report_different_sequences(self):
+    def test_same_message_has_same_key_when_bot_accounts_report_different_identifiers(self):
         first_event = make_event(message_id=901, real_seq=731)
         second_event = make_event(message_id=901, real_seq=732)
         first = message_claim_payload("30001", first_event)
@@ -34,10 +34,82 @@ class MessageClaimPayloadTests(unittest.TestCase):
         self.assertEqual(first["identity_kind"], "sequence")
         self.assertEqual(first["bot_id"], "30001")
         self.assertEqual(second["bot_id"], "30002")
+        self.assertIn(
+            first["message_key"],
+            [candidate["key"] for candidate in first["message_keys"]],
+        )
 
-    def test_distinct_message_ids_keep_identical_commands_separate(self):
+    def test_shared_message_candidates_overlap_when_accounts_have_different_identifiers(self):
+        first = message_claim_payload(
+            "30001", make_event(message_id=901, real_seq=731)
+        )
+        second = message_claim_payload(
+            "30002", make_event(message_id=None, real_seq=731)
+        )
+
+        self.assertIn(
+            second["message_key"],
+            [candidate["key"] for candidate in first["message_keys"]],
+        )
+
+    def test_fingerprint_candidate_bridges_different_message_ids_and_sequences(self):
+        first = message_claim_payload(
+            "30001", make_event(message_id=901, real_seq=731)
+        )
+        second = message_claim_payload(
+            "30002", make_event(message_id=902, real_seq=732)
+        )
+
+        first_fingerprint = next(
+            candidate["key"]
+            for candidate in first["message_keys"]
+            if candidate["identity_kind"] == "fingerprint"
+        )
+        second_fingerprint = next(
+            candidate["key"]
+            for candidate in second["message_keys"]
+            if candidate["identity_kind"] == "fingerprint"
+        )
+        self.assertEqual(first_fingerprint, second_fingerprint)
+
+    def test_distinct_messages_keep_identical_commands_separate(self):
         first = message_claim_payload("30001", make_event(message_id=901))
-        second = message_claim_payload("30001", make_event(message_id=902))
+        second = message_claim_payload(
+            "30001", make_event(message_id=902, real_seq=732)
+        )
+
+        self.assertNotEqual(first["message_key"], second["message_key"])
+
+    def test_same_second_identical_messages_use_their_message_ids(self):
+        first = message_claim_payload(
+            "30001", make_event(message_id=901, real_seq=731)
+        )
+        second = message_claim_payload(
+            "30001", make_event(message_id=902, real_seq=732)
+        )
+
+        self.assertNotEqual(first["message_key"], second["message_key"])
+        self.assertEqual(first["identity_kind"], "sequence")
+        self.assertEqual(second["identity_kind"], "sequence")
+
+    def test_sequence_is_the_stable_fallback_without_a_message_id(self):
+        first = message_claim_payload(
+            "30001", make_event(message_id=None, real_seq=731)
+        )
+        second = message_claim_payload(
+            "30002", make_event(message_id=None, real_seq=731)
+        )
+
+        self.assertEqual(first["message_key"], second["message_key"])
+        self.assertEqual(first["identity_kind"], "sequence")
+
+    def test_message_ids_separate_same_second_messages_without_a_sequence(self):
+        first = message_claim_payload(
+            "30001", make_event(message_id=901, real_seq=None)
+        )
+        second = message_claim_payload(
+            "30001", make_event(message_id=902, real_seq=None)
+        )
 
         self.assertNotEqual(first["message_key"], second["message_key"])
 
@@ -78,6 +150,52 @@ class SharedMessageClaimTests(unittest.IsolatedAsyncioTestCase):
         results = await asyncio.gather(
             claim_egg_message("30001", first_event, request=remote_claim),
             claim_egg_message("30002", second_event, request=remote_claim),
+        )
+
+        self.assertEqual(sum(results), 1)
+
+    async def test_only_one_bot_claims_overlapping_candidate_identifiers(self):
+        claimed_keys = set()
+
+        async def remote_claim(payload):
+            keys = [
+                candidate["key"]
+                for candidate in payload.get(
+                    "message_keys",
+                    [{"key": payload["message_key"]}],
+                )
+            ]
+            if any(key in claimed_keys for key in keys):
+                return {"success": True, "data": {"claimed": False}}
+            claimed_keys.update(keys)
+            return {"success": True, "data": {"claimed": True}}
+
+        first_event = make_event(message_id=901, real_seq=731)
+        second_event = make_event(message_id=902, real_seq=731)
+        results = await asyncio.gather(
+            claim_egg_message("30001", first_event, request=remote_claim),
+            claim_egg_message("30002", second_event, request=remote_claim),
+        )
+
+        self.assertEqual(sum(results), 1)
+
+    async def test_only_one_bot_claims_shared_fingerprint_when_stable_ids_differ(self):
+        claimed_keys = set()
+
+        async def remote_claim(payload):
+            keys = [candidate["key"] for candidate in payload["message_keys"]]
+            if any(key in claimed_keys for key in keys):
+                return {"success": True, "data": {"claimed": False}}
+            claimed_keys.update(keys)
+            return {"success": True, "data": {"claimed": True}}
+
+        results = await asyncio.gather(
+            claim_egg_message(
+                "30001", make_event(message_id=901, real_seq=731), request=remote_claim
+            ),
+            claim_egg_message(
+                "30002", make_event(message_id=902, real_seq=732), request=remote_claim
+            ),
         )
 
         self.assertEqual(sum(results), 1)
