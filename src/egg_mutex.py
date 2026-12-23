@@ -2,95 +2,83 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Awaitable, Callable
+import os
+from pathlib import Path
+import tempfile
+import time
 from typing import Any
 
-import httpx
+import aiosqlite
+
+CLAIM_TTL_SECONDS = 120
+FINGERPRINT_TTL_SECONDS = 3
 
 
-MESSAGE_CLAIM_URL = "https://malody.top/api/malody/bot/message-claim"
-_UPDATE_COMMANDS = {
-    "检查更新": "check",
-    "checkupdate": "check",
-    "手动更新": "apply",
-    "manualupdate": "apply",
-}
+def _digest(identity: list[Any]) -> str:
+    encoded = json.dumps(identity, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-class MessageClaimUnavailable(RuntimeError):
-    pass
+def _cache_root() -> Path:
+    configured_root = os.environ.get("BAKA666BOT_CACHE_ROOT")
+    if configured_root:
+        return Path(configured_root)
+    if os.name == "nt" and Path("G:/").is_dir():
+        return Path("G:/CodexCache/Baka666Bot")
+    return Path(tempfile.gettempdir()) / "baka666bot"
 
 
-def _digest(parts: list[Any]) -> str:
-    value = json.dumps(parts, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def message_claim_payload(bot_id: str, event: Any) -> dict[str, Any]:
+def _message_keys(event: Any) -> list[tuple[str, int]]:
     group_id = str(event.group_id)
-    user_id = str(event.user_id)
-    event_time = int(event.time)
+    candidates: list[tuple[str, int]] = []
     sequence = getattr(event, "real_seq", None)
+    if sequence is not None and str(sequence).isdigit() and int(sequence) > 0:
+        identity = [group_id, "sequence", str(sequence)]
+        candidates.append((_digest(identity), CLAIM_TTL_SECONDS))
     message_id = getattr(event, "message_id", None)
+    if message_id is not None and str(message_id).lstrip("-").isdigit():
+        identity = [group_id, "message_id", str(message_id)]
+        candidates.append((_digest(identity), CLAIM_TTL_SECONDS))
     original_message = getattr(event, "original_message", None)
     if original_message is None:
         original_message = event.get_message()
-    identities = []
-    if message_id is not None and str(message_id).isdigit() and int(message_id) > 0:
-        identities.append((
-            [group_id, user_id, "message_id", str(message_id)],
-            "sequence",
-        ))
-    if sequence is not None and str(sequence).isdigit() and int(sequence) > 0:
-        identities.append((
-            [group_id, user_id, event_time, "sequence", str(sequence)],
-            "sequence",
-        ))
-    identities.append((
-        [group_id, user_id, event_time, "message", str(original_message)],
-        "fingerprint",
-    ))
-    message_keys = list({
-        _digest(identity): kind
-        for identity, kind in identities
-    }.items())
-    identity_kind = "sequence" if len(identities) > 1 else "fingerprint"
-
-    payload = {
-        "message_key": message_keys[0][0],
-        "bot_id": str(bot_id),
-        "identity_kind": identity_kind,
-    }
-    payload["message_keys"] = [
-        {"key": key, "identity_kind": kind}
-        for key, kind in message_keys
+    fingerprint = [
+        group_id,
+        str(event.user_id),
+        int(event.time),
+        "message",
+        str(original_message),
     ]
-    command = event.get_plaintext().lstrip().split(maxsplit=1)[0].lstrip("/").lower()
-    action = _UPDATE_COMMANDS.get(command)
-    if action:
-        payload["update_scope"] = _digest([group_id, user_id])
-        payload["update_action"] = action
-    return payload
+    candidates.append((_digest(fingerprint), FINGERPRINT_TTL_SECONDS))
+    return list(dict.fromkeys(candidates))
 
 
-async def _post_claim(payload: dict[str, Any]) -> dict[str, Any]:
-    async with httpx.AsyncClient() as client:
-        response = await client.post(MESSAGE_CLAIM_URL, json=payload)
-        response.raise_for_status()
-        return response.json()
-
-
-async def claim_egg_message(
-    bot_id: str,
-    event: Any,
-    *,
-    request: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
-) -> bool:
-    try:
-        response = await (request or _post_claim)(message_claim_payload(bot_id, event))
-        claimed = response["data"]["claimed"]
-        if response.get("success") is not True or not isinstance(claimed, bool):
-            raise ValueError("Invalid message claim response")
-        return claimed
-    except (httpx.HTTPError, OSError, KeyError, TypeError, ValueError) as error:
-        raise MessageClaimUnavailable("Shared message coordination is unavailable") from error
+async def claim_egg_message(event: Any) -> bool:
+    state_directory = _cache_root() / "state"
+    state_directory.mkdir(parents=True, exist_ok=True)
+    database_path = state_directory / "free-egg-message-claims.sqlite3"
+    now = int(time.time())
+    candidates = _message_keys(event)
+    async with aiosqlite.connect(database_path, timeout=10) as database:
+        await database.execute("PRAGMA busy_timeout = 10000")
+        await database.execute(
+            "CREATE TABLE IF NOT EXISTS message_claims ("
+            "message_key TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)"
+        )
+        await database.execute("BEGIN IMMEDIATE")
+        await database.execute("DELETE FROM message_claims WHERE expires_at <= ?", (now,))
+        placeholders = ",".join("?" for _ in candidates)
+        existing_cursor = await database.execute(
+            f"SELECT 1 FROM message_claims WHERE message_key IN ({placeholders}) LIMIT 1",
+            tuple(key for key, _ in candidates),
+        )
+        existing = await existing_cursor.fetchone()
+        if existing:
+            await database.commit()
+            return False
+        await database.executemany(
+            "INSERT INTO message_claims (message_key, expires_at) VALUES (?, ?)",
+            [(key, now + ttl) for key, ttl in candidates],
+        )
+        await database.commit()
+        return True
