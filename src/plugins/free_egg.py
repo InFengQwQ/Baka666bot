@@ -5,7 +5,38 @@ from nonebot.adapters.onebot.v11 import GroupMessageEvent, Bot
 from nonebot.matcher import Matcher
 from nonebot.rule import Rule
 
+from src.egg_mutex import claim_egg_message
+
 EGG_EMOJI_ID = '188'
+
+
+async def _has_egg_reaction(bot: Bot, event: GroupMessageEvent) -> bool:
+    try:
+        result = await bot.call_api(
+            'get_emoji_likes',
+            message_id=str(event.message_id),
+            group_id=str(event.group_id),
+            emoji_id=EGG_EMOJI_ID,
+            count=1,
+        )
+        if not isinstance(result, dict) or not isinstance(result.get('emoji_like_list'), list):
+            raise ValueError('Unexpected reaction response')
+        return bool(result['emoji_like_list'])
+    except Exception as error:
+        logger.debug('free_egg: reaction lookup unavailable ({})', type(error).__name__)
+        return False
+
+
+async def _add_egg_reaction(bot: Bot, event: GroupMessageEvent) -> None:
+    try:
+        await bot.call_api(
+            'set_msg_emoji_like',
+            message_id=event.message_id,
+            emoji_id=EGG_EMOJI_ID,
+            set=True,
+        )
+    except Exception as error:
+        logger.debug('free_egg: reaction API unavailable ({})', type(error).__name__)
 
 
 def slash_group_message(event: Event) -> bool:
@@ -27,16 +58,16 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent, matcher: Matc
         matcher.stop_propagation()
         return
     try:
-        result = await bot.call_api('get_emoji_likes', message_id=str(event.message_id),
-                                    group_id=str(event.group_id), emoji_id=EGG_EMOJI_ID, count=1)
-        if not isinstance(result, dict) or not isinstance(result.get('emoji_like_list'), list):
-            raise ValueError('Unexpected reaction response')
-        if result['emoji_like_list']:
-            # Only this matcher instance is blocked, not all future messages.
-            matcher.stop_propagation()
-            return
-        await bot.call_api('set_msg_emoji_like', message_id=event.message_id,
-                           emoji_id=EGG_EMOJI_ID, set=True)
+        claimed = await claim_egg_message(event)
     except Exception as error:
-        # 保持旧插件的失败行为：贴蛋接口不可用时不影响正常指令。
-        logger.debug('free_egg: reaction API unavailable ({})', type(error).__name__)
+        logger.warning('free_egg: local message claim unavailable; stopping message to avoid duplicate handling ({})', type(error).__name__)
+        matcher.stop_propagation()
+        return
+    if not claimed:
+        matcher.stop_propagation()
+        return
+
+    if await _has_egg_reaction(bot, event):
+        matcher.stop_propagation()
+        return
+    await _add_egg_reaction(bot, event)
