@@ -1,0 +1,1018 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="输入 1、0、x、y 生成黄豆举牌递归 Lottie 动图，并可在浏览器内导出 GIF。" />
+  <meta name="theme-color" content="#dbeafe" />
+  <link rel="icon" type="image/png" href="./images/1.png" />
+  <title>黄豆举牌 · Lottie 制图</title>
+  <style>
+    :root {
+      --blue: #3b82f6;
+      --blue-dark: #2563eb;
+      --text: #2c3e50;
+      --muted: #7f8c9b;
+      --line: #e8ecf1;
+      --soft: #f4f7fc;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      min-height: 100vh;
+      background: linear-gradient(160deg, #eef4ff 0%, #dbeafe 48%, #f5f7fb 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px;
+      color: var(--text);
+    }
+
+    .card {
+      width: 100%;
+      max-width: 780px;
+      background: rgba(255, 255, 255, 0.82);
+      border-radius: 24px;
+      box-shadow: 0 20px 60px rgba(44, 62, 80, 0.13);
+      padding: 34px 40px 30px;
+      backdrop-filter: blur(8px);
+    }
+
+    .eyebrow {
+      font-size: 12px;
+      letter-spacing: 3px;
+      color: var(--blue);
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    h1 {
+      font-size: 28px;
+      line-height: 1.3;
+      letter-spacing: 1px;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      line-height: 1.7;
+      color: var(--muted);
+    }
+
+    .legend {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 24px 0 22px;
+    }
+
+    .legend-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 12px 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: #fff;
+      cursor: pointer;
+      font-family: inherit;
+      color: var(--text);
+      transition: transform 0.18s, box-shadow 0.18s, border-color 0.18s;
+    }
+
+    .legend-item:hover:not(:disabled) {
+      transform: translateY(-2px);
+      border-color: #bfdbfe;
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.12);
+    }
+
+    .legend-item:disabled {
+      cursor: default;
+      opacity: 0.65;
+    }
+
+    .legend-item img {
+      width: 88px;
+      height: 88px;
+      object-fit: contain;
+      display: block;
+    }
+
+    .legend-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 26px;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: #eef4ff;
+      color: var(--blue-dark);
+      font-size: 13px;
+      font-weight: 700;
+      font-family: Consolas, Menlo, monospace;
+    }
+
+    .legend-name {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .field-label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin: 0 0 8px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    .seq-input {
+      flex: 1;
+      min-width: 0;
+      height: 46px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 0 14px;
+      font-size: 18px;
+      font-family: Consolas, Menlo, monospace;
+      letter-spacing: 3px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+      transition: border-color 0.18s, box-shadow 0.18s;
+    }
+
+    .seq-input:focus {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+    }
+
+    .seq-input:disabled {
+      background: var(--soft);
+      color: #94a3b8;
+    }
+
+    .primary-btn {
+      height: 46px;
+      padding: 0 22px;
+      border: none;
+      border-radius: 12px;
+      background: var(--blue);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.18s, transform 0.18s;
+      white-space: nowrap;
+    }
+
+    .primary-btn:hover:not(:disabled) {
+      background: var(--blue-dark);
+      transform: translateY(-1px);
+    }
+
+    .primary-btn:disabled {
+      background: #cbd5e1;
+      cursor: not-allowed;
+    }
+
+    .hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .error {
+      margin-top: 8px;
+      font-size: 13px;
+      color: #ef4444;
+    }
+
+    .presets {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    .presets-title {
+      font-size: 12px;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+
+    .chip {
+      border: 1px solid #dbe4f0;
+      background: #fff;
+      color: #475569;
+      font-family: inherit;
+      font-size: 12px;
+      border-radius: 999px;
+      padding: 6px 11px;
+      cursor: pointer;
+      transition: background 0.18s, border-color 0.18s;
+    }
+
+    .chip:hover:not(:disabled) {
+      background: #eff6ff;
+      border-color: #93c5fd;
+    }
+
+    .chip:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .preview-section {
+      margin-top: 26px;
+      padding-top: 22px;
+      border-top: 1px solid var(--line);
+    }
+
+    .preview-stage {
+      position: relative;
+      width: 100%;
+      max-width: 512px;
+      margin: 0 auto;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      overflow: hidden;
+      aspect-ratio: 512 / 426;
+      box-shadow: 0 10px 26px rgba(44, 62, 80, 0.06);
+    }
+
+    #preview {
+      position: absolute;
+      inset: 0;
+    }
+
+    #preview svg {
+      display: block;
+    }
+
+    .preview-loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+      background: #fff;
+    }
+
+    .preview-loading[hidden] {
+      display: none;
+    }
+
+    .preview-meta {
+      max-width: 512px;
+      margin: 12px auto 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .preview-name {
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .preview-info {
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .export-row {
+      max-width: 512px;
+      margin: 14px auto 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .export-btn {
+      height: 42px;
+      padding: 0 20px;
+      border: 1.5px solid #bfdbfe;
+      border-radius: 12px;
+      background: #eff6ff;
+      color: var(--blue-dark);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.18s, border-color 0.18s;
+      white-space: nowrap;
+    }
+
+    .export-btn:hover:not(:disabled) {
+      background: #dbeafe;
+      border-color: #93c5fd;
+    }
+
+    .export-btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .progress {
+      flex: 1;
+      height: 8px;
+      background: #e8eef7;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress[hidden] {
+      display: none;
+    }
+
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #60a5fa, #2563eb);
+      border-radius: inherit;
+      transition: width 0.12s linear;
+    }
+
+    .export-status {
+      max-width: 512px;
+      margin: 8px auto 0;
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 18px;
+      line-height: 1.5;
+    }
+
+    .export-status.error {
+      color: #ef4444;
+    }
+
+    details.notes {
+      margin-top: 22px;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.8;
+    }
+
+    details.notes summary {
+      cursor: pointer;
+      color: #64748b;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    details.notes code {
+      font-family: Consolas, Menlo, monospace;
+      color: #475569;
+      background: #f1f5f9;
+      border-radius: 4px;
+      padding: 1px 5px;
+    }
+
+    .footnote {
+      margin-top: 18px;
+      text-align: center;
+      font-size: 11px;
+      color: #94a3b8;
+    }
+
+    /* ===== 移动端保存弹窗 ===== */
+    .result-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(15, 23, 42, 0.72);
+    }
+
+    .result-modal[hidden] {
+      display: none;
+    }
+
+    .result-box {
+      width: min(92vw, 460px);
+      max-height: calc(100vh - 36px);
+      overflow-y: auto;
+      background: #fff;
+      border-radius: 20px;
+      padding: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    .result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .result-head h2 {
+      font-size: 17px;
+      line-height: 1.4;
+    }
+
+    .result-close {
+      width: 32px;
+      height: 32px;
+      border: none;
+      border-radius: 50%;
+      background: #f1f5f9;
+      color: #64748b;
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .result-image-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 6px;
+    }
+
+    #result-img {
+      display: block;
+      max-width: 100%;
+      max-height: 52vh;
+      width: auto;
+      height: auto;
+      border-radius: 8px;
+      -webkit-touch-callout: default;
+    }
+
+    .result-hint {
+      margin: 10px 0 12px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.65;
+    }
+
+    .result-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .result-download,
+    .result-share {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 0 18px;
+      border-radius: 12px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .result-download {
+      flex: 1;
+      background: var(--blue);
+      color: #fff;
+    }
+
+    .result-download:hover {
+      background: var(--blue-dark);
+    }
+
+    .result-share {
+      border: 1.5px solid #bfdbfe;
+      background: #eff6ff;
+      color: var(--blue-dark);
+    }
+
+    .result-share[hidden] {
+      display: none;
+    }
+
+    body.modal-open {
+      overflow: hidden;
+    }
+
+    @media (max-width: 640px) {
+      body {
+        padding: 24px 12px 24px;
+      }
+
+      .card {
+        padding: 24px 18px 22px;
+        border-radius: 20px;
+      }
+
+      h1 {
+        font-size: 24px;
+      }
+
+      .legend {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+
+      .legend-item img {
+        width: 76px;
+        height: 76px;
+      }
+
+      .input-row {
+        gap: 8px;
+      }
+
+      .primary-btn {
+        padding: 0 16px;
+      }
+
+      .preview-meta {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+      }
+
+      .export-row {
+        flex-wrap: wrap;
+      }
+
+      .progress {
+        min-width: 120px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="eyebrow">LOTTIE 制图</div>
+    <h1>黄豆举牌</h1>
+    <p class="subtitle">
+      输入 <code>1</code> <code>0</code> <code>x</code> <code>y</code> 组成的制图参数，用浏览器里的 Lottie 逐帧渲染出举牌动图。
+    </p>
+
+    <section class="legend" aria-label="参数含义（点击使用）">
+      <button class="legend-item" type="button" data-seq="1" title="点击生成：对的对的">
+        <img src="./images/1.png" alt="对的对的：笑脸举绿勾" />
+        <span class="legend-key">1</span>
+        <span class="legend-name">对的对的</span>
+      </button>
+      <button class="legend-item" type="button" data-seq="0" title="点击生成：不对不对">
+        <img src="./images/0.png" alt="不对不对：哭脸举红叉" />
+        <span class="legend-key">0</span>
+        <span class="legend-name">不对不对</span>
+      </button>
+      <button class="legend-item" type="button" data-seq="x" title="点击生成：笑脸举不对">
+        <img src="./images/x.png" alt="笑脸举不对：笑脸举红叉" />
+        <span class="legend-key">x</span>
+        <span class="legend-name">笑脸举不对</span>
+      </button>
+      <button class="legend-item" type="button" data-seq="y" title="点击生成：哭脸举对">
+        <img src="./images/y.png" alt="哭脸举对：哭脸举绿勾" />
+        <span class="legend-key">y</span>
+        <span class="legend-name">哭脸举对</span>
+      </button>
+    </section>
+
+    <label class="field-label" for="seq">制图参数（外层 → 内层，1~8 位）</label>
+    <div class="input-row">
+      <input class="seq-input" id="seq" type="text" maxlength="8" value="10101010"
+             placeholder="例如 10101010" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text" />
+      <button class="primary-btn" id="generate" type="button">生成</button>
+    </div>
+    <p class="hint">从左到右依次是外层到内层；支持 <code>1</code> <code>0</code> <code>x</code> <code>y</code>，最多 8 位。</p>
+    <p class="error" id="error" role="alert" hidden></p>
+
+    <div class="presets" aria-label="快捷示例">
+      <span class="presets-title">快捷示例</span>
+      <button class="chip" type="button" data-seq="11111111">11111111 同款·笑脸</button>
+      <button class="chip" type="button" data-seq="00000000">00000000 同款·哭脸</button>
+      <button class="chip" type="button" data-seq="10101010">10101010 交错·笑脸</button>
+      <button class="chip" type="button" data-seq="01010101">01010101 交错·哭脸</button>
+    </div>
+
+    <section class="preview-section">
+      <div class="preview-stage" id="preview-stage">
+        <div id="preview"></div>
+        <div class="preview-loading" id="preview-loading">正在加载 Lottie 模板…</div>
+      </div>
+
+      <div class="preview-meta">
+        <span class="preview-name" id="preview-name">—</span>
+        <span class="preview-info" id="preview-info">—</span>
+      </div>
+
+      <div class="export-row">
+        <button class="export-btn" id="export" type="button" disabled>导出 GIF</button>
+        <div class="progress" id="progress" hidden><div class="progress-bar" id="progress-bar"></div></div>
+      </div>
+      <div class="export-status" id="export-status" aria-live="polite"></div>
+    </section>
+
+    <details class="notes">
+      <summary>说明</summary>
+      <p>
+        <code>1</code> = 对的对的（笑脸 + 绿勾），<code>0</code> = 不对不对（哭脸 + 红叉），
+        <code>x</code> = 笑脸举不对（笑脸 + 红叉），<code>y</code> = 哭脸举对（哭脸 + 绿勾）。
+      </p>
+      <p>
+        页面使用本地 Lottie 模板在浏览器内逐帧渲染，不调用外部生图服务。
+        导出 GIF 为 50fps、100 帧、2 秒循环、透明背景；单层为 512×512，递归图层为 512×426。
+        生成参数会从外层到内层依次画成“牌子里的更小的自己”。
+      </p>
+      <p>
+        移动端导出后会在弹窗里显示 GIF：长按图片保存到相册，或点“下载 GIF”。
+        如果微信 / QQ 等内置浏览器拦截下载，请点右上角用系统浏览器打开后再保存。
+      </p>
+    </details>
+
+    <p class="footnote">Lottie 矢量渲染 · 本地生成</p>
+  </main>
+
+  <!-- 移动端保存弹窗 -->
+  <div class="result-modal" id="result-modal" hidden>
+    <div class="result-box" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div class="result-head">
+        <h2 id="result-title">动图已生成</h2>
+        <button class="result-close" id="result-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="result-image-wrap">
+        <img id="result-img" alt="生成的黄豆举牌动图" />
+      </div>
+      <p class="result-hint" id="result-hint">长按图片保存到相册，或点下面的按钮下载。</p>
+      <div class="result-actions">
+        <a class="result-download" id="result-download" href="#" download>下载 GIF</a>
+        <button class="result-share" id="result-share" type="button" hidden>分享 / 保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./js/lottie.min.js"></script>
+  <script src="./js/bean-gen.js"></script>
+  <script type="module">
+    import { exportGif } from "./js/bean-export.js";
+
+    const SOURCE_FILES = {
+      swapSmile: "./data/swap-smile.json",
+      swapCry: "./data/swap-cry.json",
+      sameSmile: "./data/same-smile.json",
+      sameCry: "./data/same-cry.json",
+      altSmile: "./data/alt-smile.json",
+      altCry: "./data/alt-cry.json"
+    };
+
+    const seqInput = document.getElementById("seq");
+    const generateBtn = document.getElementById("generate");
+    const legendButtons = Array.from(document.querySelectorAll(".legend-item"));
+    const presetButtons = Array.from(document.querySelectorAll(".chip"));
+    const errorEl = document.getElementById("error");
+    const previewEl = document.getElementById("preview");
+    const previewStage = document.getElementById("preview-stage");
+    const loadingEl = document.getElementById("preview-loading");
+    const previewName = document.getElementById("preview-name");
+    const previewInfo = document.getElementById("preview-info");
+    const exportBtn = document.getElementById("export");
+    const progressEl = document.getElementById("progress");
+    const progressBar = document.getElementById("progress-bar");
+    const exportStatus = document.getElementById("export-status");
+    const resultModal = document.getElementById("result-modal");
+    const resultTitle = document.getElementById("result-title");
+    const resultImg = document.getElementById("result-img");
+    const resultHint = document.getElementById("result-hint");
+    const resultDownload = document.getElementById("result-download");
+    const resultShare = document.getElementById("result-share");
+    const resultClose = document.getElementById("result-close");
+
+    const configurableButtons = legendButtons.concat(presetButtons);
+
+    let sources = null;
+    let sourcesReady = false;
+    let current = null;
+    let previewAnim = null;
+    let exporting = false;
+    let resultObjectUrl = null;
+    let resultFile = null;
+
+    function isMobileDevice() {
+      var ua = navigator.userAgent || "";
+      var touch = (navigator.maxTouchPoints || 0) > 1;
+      if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua)) return true;
+      if (navigator.platform === "MacIntel" && touch) return true;
+      try {
+        if (touch && window.matchMedia("(pointer: coarse)").matches) return true;
+      } catch (err) {
+        /* 忽略不支持 matchMedia 的环境 */
+      }
+      return false;
+    }
+
+    function isInAppBrowser() {
+      var ua = navigator.userAgent || "";
+      return /MicroMessenger|QQ\/|Weibo|DingTalk/i.test(ua);
+    }
+
+    function releaseResult() {
+      var oldUrl = resultObjectUrl;
+      resultObjectUrl = null;
+      resultFile = null;
+      if (oldUrl) {
+        // 给系统下载 / 分享留一点时间，避免刚点完就被回收
+        setTimeout(function () {
+          URL.revokeObjectURL(oldUrl);
+        }, 3000);
+      }
+    }
+
+    function closeResult() {
+      resultModal.hidden = true;
+      document.body.classList.remove("modal-open");
+      resultImg.removeAttribute("src");
+      resultDownload.setAttribute("href", "#");
+      resultShare.hidden = true;
+      resultHint.textContent = "";
+      releaseResult();
+    }
+
+    function triggerDownload(url, fileName) {
+      var link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    }
+
+    function showResult(result, blob, url) {
+      releaseResult();
+      resultObjectUrl = url;
+      resultTitle.textContent = "动图已生成 · " + result.label;
+      resultImg.src = url;
+      resultDownload.href = url;
+      resultDownload.download = result.fileName;
+      resultHint.textContent = isInAppBrowser()
+        ? "长按图片保存到相册；如果在 App 内无法保存，请点右上角用系统浏览器打开后再保存。"
+        : "长按图片保存到相册，或点下面的按钮下载。";
+      var canShare = false;
+      try {
+        resultFile = new File([blob], result.fileName, { type: "image/gif" });
+        canShare = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [resultFile] }));
+      } catch (err) {
+        resultFile = null;
+      }
+      resultShare.hidden = !canShare;
+      resultModal.hidden = false;
+      document.body.classList.add("modal-open");
+    }
+
+    function setError(message) {
+      if (!message) {
+        errorEl.hidden = true;
+        errorEl.textContent = "";
+        return;
+      }
+      errorEl.hidden = false;
+      errorEl.textContent = message;
+    }
+
+    function setExportStatus(message, isError) {
+      exportStatus.textContent = message || "";
+      exportStatus.classList.toggle("error", !!isError);
+    }
+
+    function setControls() {
+      const blocked = !sourcesReady || exporting;
+      generateBtn.disabled = blocked;
+      seqInput.disabled = exporting;
+      exportBtn.disabled = blocked || !current;
+      configurableButtons.forEach(function (btn) {
+        btn.disabled = blocked;
+      });
+      if (exporting) {
+        exportBtn.textContent = "导出中…";
+      } else {
+        exportBtn.textContent = "导出 GIF";
+      }
+    }
+
+    function setPreviewLoading(message) {
+      if (message) {
+        loadingEl.hidden = false;
+        loadingEl.textContent = message;
+      } else {
+        loadingEl.hidden = true;
+      }
+    }
+
+    function updateMeta(result) {
+      previewName.textContent = result.label;
+      previewInfo.textContent =
+        result.seq + " · " + result.outW + "×" + result.outH + " · 50fps · 100 帧";
+    }
+
+    function destroyPreview() {
+      if (previewAnim) {
+        previewAnim.destroy();
+        previewAnim = null;
+      }
+      previewEl.innerHTML = "";
+    }
+
+    function renderPreview(result) {
+      destroyPreview();
+      previewStage.style.aspectRatio = result.outW + " / " + result.outH;
+      previewAnim = window.lottie.loadAnimation({
+        container: previewEl,
+        renderer: "svg",
+        loop: true,
+        autoplay: true,
+        animationData: JSON.parse(JSON.stringify(result.data)),
+        rendererSettings: { preserveAspectRatio: "xMidYMid meet", progressiveLoad: false }
+      });
+      previewAnim.addEventListener("data_failed", function () {
+        setPreviewLoading("动画渲染失败，请刷新重试");
+      });
+    }
+
+    function generate() {
+      if (!sourcesReady || exporting) return;
+      setError("");
+      setExportStatus("");
+      progressEl.hidden = true;
+      progressBar.style.width = "0%";
+      let result;
+      try {
+        result = window.BeanGen.build(seqInput.value, sources);
+      } catch (err) {
+        setError(err.message || String(err));
+        return;
+      }
+      current = result;
+      seqInput.value = result.seq;
+      updateMeta(result);
+      try {
+        renderPreview(result);
+      } catch (err) {
+        current = null;
+        setControls();
+        setPreviewLoading("动画渲染失败：" + (err.message || err));
+        return;
+      }
+      setPreviewLoading("");
+      seqInput.blur();
+      setControls();
+      // 便于分享/复现某一组参数
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("seq", result.seq);
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      } catch (err) {
+        /* 忽略地址栏更新失败 */
+      }
+    }
+
+    async function handleExport() {
+      if (!current || exporting) return;
+      exporting = true;
+      setControls();
+      setError("");
+      setPreviewLoading("正在导出 GIF…");
+      progressEl.hidden = false;
+      progressBar.style.width = "0%";
+      setExportStatus("准备渲染 100 帧…");
+      const result = current;
+      try {
+        const blob = await exportGif(result, {
+          frameCount: 100,
+          onProgress: function (ratio, done, total) {
+            const percent = Math.round(ratio * 100);
+            progressBar.style.width = percent + "%";
+            setExportStatus("正在渲染 " + done + " / " + total + " 帧");
+          }
+        });
+        progressBar.style.width = "100%";
+        const url = URL.createObjectURL(blob);
+        const size = (blob.size / 1024 / 1024).toFixed(2) + " MB";
+        if (isMobileDevice()) {
+          // 移动端不直接触发下载：异步导出已经消耗掉用户手势，iOS / 内置浏览器经常拦截。
+          // 改成展示 GIF，让用户用新的点击/长按来保存，成功率更高。
+          setExportStatus("GIF 已生成（" + size + "）");
+          showResult(result, blob, url);
+        } else {
+          triggerDownload(url, result.fileName);
+          setExportStatus("已导出 " + result.fileName + "（" + size + "）");
+          setTimeout(function () {
+            URL.revokeObjectURL(url);
+          }, 5000);
+        }
+      } catch (err) {
+        console.error(err);
+        setExportStatus("导出失败：" + (err.message || err), true);
+      } finally {
+        exporting = false;
+        progressEl.hidden = true;
+        setPreviewLoading("");
+        setControls();
+      }
+    }
+
+    function useSequence(seq) {
+      if (!sourcesReady || exporting) return;
+      seqInput.value = seq;
+      generate();
+    }
+
+    seqInput.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        generate();
+      }
+    });
+    seqInput.addEventListener("input", function () {
+      setError("");
+    });
+    generateBtn.addEventListener("click", generate);
+    exportBtn.addEventListener("click", handleExport);
+    resultClose.addEventListener("click", closeResult);
+    resultShare.addEventListener("click", async function () {
+      if (!resultFile) return;
+      try {
+        await navigator.share({
+          files: [resultFile],
+          title: "黄豆举牌",
+          text: "黄豆举牌动图"
+        });
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        resultHint.textContent =
+          "分享失败：" + (err.message || err) + "。可以长按图片保存，或点“下载 GIF”。";
+      }
+    });
+    legendButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        useSequence(btn.dataset.seq);
+      });
+    });
+    presetButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        useSequence(btn.dataset.seq);
+      });
+    });
+
+    async function loadSources() {
+      setControls();
+      setPreviewLoading("正在加载 Lottie 模板…");
+      try {
+        const entries = await Promise.all(
+          Object.keys(SOURCE_FILES).map(async function (key) {
+            const res = await fetch(SOURCE_FILES[key], { cache: "no-cache" });
+            if (!res.ok) throw new Error(SOURCE_FILES[key] + " · HTTP " + res.status);
+            return [key, await res.json()];
+          })
+        );
+        sources = Object.fromEntries(entries);
+        sourcesReady = true;
+        const initialSeq = new URLSearchParams(window.location.search).get("seq") || "10101010";
+        seqInput.value = initialSeq;
+        setPreviewLoading("");
+        setControls();
+        generate();
+      } catch (err) {
+        console.error(err);
+        setPreviewLoading("模板加载失败，请刷新或通过站点访问本页");
+        setError("模板加载失败：" + (err.message || err));
+        setControls();
+      }
+    }
+
+    loadSources();
+  </script>
+</body>
+</html>
