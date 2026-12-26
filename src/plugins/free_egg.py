@@ -1,6 +1,4 @@
 """先检查贴蛋：已有则拦截；未贴则贴蛋，并继续后续插件。"""
-import asyncio
-
 from nonebot import logger, on_message
 from nonebot.adapters import Event
 from nonebot.adapters.onebot.v11 import GroupMessageEvent, Bot
@@ -10,7 +8,6 @@ from nonebot.rule import Rule
 from src.egg_mutex import claim_egg_message
 
 EGG_EMOJI_ID = '188'
-_fallback_lock = asyncio.Lock()
 
 
 async def _has_egg_reaction(bot: Bot, event: GroupMessageEvent) -> bool:
@@ -63,12 +60,8 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent, matcher: Matc
     try:
         claimed = await claim_egg_message(event)
     except Exception as error:
-        logger.warning('free_egg: local message claim unavailable; using reaction lock ({})', type(error).__name__)
-        async with _fallback_lock:
-            if await _has_egg_reaction(bot, event):
-                matcher.stop_propagation()
-                return
-            await _add_egg_reaction(bot, event)
+        logger.warning('free_egg: local message claim unavailable; stopping message to avoid duplicate handling ({})', type(error).__name__)
+        matcher.stop_propagation()
         return
     if not claimed:
         matcher.stop_propagation()
