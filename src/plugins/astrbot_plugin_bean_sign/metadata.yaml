@@ -1,0 +1,7 @@
+name: astrbot_plugin_bean_sign
+display_name: 黄豆举牌
+author: zelova
+version: 1.0.0
+desc: 发送 /黄豆 10101010，在后台用无头 Edge 渲染并回传“黄豆举牌”递归 GIF
+short_desc: 黄豆举牌 GIF 生成器
+repo: ""
